@@ -1,13 +1,13 @@
 # Desktop compatibility and packages
 
-AnkiQuest supports Anki 24.11 and newer with Qt 6. CI pins the oldest supported
-release (24.11, Python 3.9) and the current release (26.09.4, Python 3.12).
-The manifest keeps `min_point_version: 241100`; there is no known incompatible
-newer release that needs a maximum version.
+AnkiQuest supports Anki 24.11 and newer with Qt 6. The add-on manifest sets
+`min_point_version` to `241100`. For security fixes, use the current stable
+Anki release. [Anki release notes](https://github.com/ankitects/anki/releases/latest)
 
 ## Run the checks
 
-Use a separate virtual environment for each Anki version:
+Run the add-on and screenshot tests with Anki 26.09.4 and Python 3.12.
+The pinned `aqt[qt]` extra supplies its matching Qt, WebEngine and SIP.
 
 ```sh
 python3 -m venv .venv
@@ -19,14 +19,23 @@ cargo run --manifest-path tools/package-addon/Cargo.toml -- --output ankiquest.a
 ```
 
 On Windows, activate `.venv\Scripts\Activate.ps1` and set
-`$env:QT_QPA_PLATFORM = "offscreen"` before running the tests. For the oldest
-version, create another environment with `tests/requirements-anki-24.11.txt`.
-The current `aqt[qt]` extra pins its matching Qt, WebEngine and SIP packages;
-the older requirements explicitly pin those packages. Do not install an
-unbounded PyQt/WebEngine combination on top of these environments.
+`$env:QT_QPA_PLATFORM = "offscreen"` before running the tests.
 
-The two **Desktop (Anki …)** jobs use Rust only to build the archive the
-smoke installs (`tools/package-addon`, as releases do). Each checks:
+**Desktop (Anki 24.11)** reads the official 24.11 release files on a current
+Python interpreter. It verifies the hashes of the Anki and Qt wheels, then
+reads the Python source and Qt declarations as data. It checks add-on syntax
+against Python 3.9's grammar, host imports, hook names, main-window services
+and the timer and collection signatures used in the smoke test. Runtime
+behaviour and rendering are covered on the current Anki release.
+
+```sh
+python -m unittest discover -s tests -p anki_24_11_api.py -v
+```
+
+For an offline run, set `ANKIQUEST_24_11_WHEELS` to a directory containing
+the four files listed in `tests/anki-24.11-sources.sha256`.
+
+**Desktop (Anki 26.9.4)** uses the release packager and runs the following checks.
 
 - Every add-on unit test, including real Qt dialogs in separate processes.
 - The whole packaged add-on, installed through Anki's real `AddonManager` into
@@ -57,11 +66,11 @@ metadata, and Settings shows the same version. A source checkout says
 **Local copy**. Stable releases still require an owner-created `addon-N` tag;
 a PR artifact does not publish a stable release.
 
-When Anki releases a new version, update the current requirements file and CI
-matrix together, keeping the oldest job until its support is deliberately
-changed. Verify the release's own Qt extra, both full test jobs and a normal
-interactive study session before claiming support. Add an upper version
-bound only for a reproduced incompatibility.
+When Anki releases a new version, update the current requirements, runtime job
+and both screenshot jobs together. Verify the release's own Qt extra, the
+full add-on suite, the 24.11 source checks and a normal interactive study
+session before claiming support. Add an upper version bound only for a
+reproduced incompatibility.
 
 ## Server data
 
@@ -72,7 +81,7 @@ The add-on tests run against AnkiQuest-Server `master`. They read:
 - `tests/api-examples/*.json`: Server's `docs/api/examples/`.
 
 Neither is committed. The packager copies them from a shallow, sparse
-clone of `master`, and the **Desktop** jobs do so before the tests:
+clone of `master`. The current-version Desktop job does this before the tests.
 
 ```sh
 cargo run --manifest-path tools/package-addon/Cargo.toml -- server-data
@@ -125,11 +134,12 @@ the pinned AnkiQuest-Art release's `poses.json` (copied beside the code by
 
 ## API audit
 
-Checked against the installed 24.11 and 26.09.4 APIs:
+The original audit exercised both installed releases. CI now runs the smoke
+test on 26.09.4 and checks the 24.11 source declarations.
 
 | API | Finding |
 | --- | --- |
-| `QNetworkCookie` | Neither `aqt.qt` exports it. Keep the direct `PyQt6.QtNetwork` import; Qt 6 is already required. The Qt import test checks it on both versions. |
+| `QNetworkCookie` | The add-on imports it directly from `PyQt6.QtNetwork`. CI checks the declaration on 24.11 and the import on the current release. |
 | `mw.progress.timer` | Both accept `repeat` and `parent`. The smoke calls that signature; the old `TypeError` fallbacks are removed. |
 | `mw.col.startTimebox()` | Both expose this collection API; the smoke calls it on a real collection. |
 | `col.get_config("rollover", 4)` | Both map this legacy key to scheduling preferences. The smoke sets a non-default rollover of 7 through `set_preferences()` and reads 7 through this call. |
