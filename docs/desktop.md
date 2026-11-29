@@ -9,6 +9,11 @@ Anki release. [Anki release notes](https://github.com/ankitects/anki/releases/la
 Run the add-on and screenshot tests with Anki 26.09.4 and Python 3.12.
 The pinned `aqt[qt]` extra supplies its matching Qt, WebEngine and SIP.
 
+CI compares each screenshot with the stored drawing of its exact base commit.
+When the Anki or Qt pin changes, CI redraws that same base with the new renderer
+and compares every screen and pixel with the PR. The `screenshot-renderer-baselines`
+artifact contains the original and redrawn images for review.
+
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate

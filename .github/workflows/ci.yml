@@ -153,6 +153,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Renderer updates need the exact master tree behind the stored pictures.
+          fetch-depth: 0
       - name: Find the base commit's screenshot baseline
         id: baseline
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -168,6 +170,28 @@ jobs:
           run-id: ${{ steps.baseline.outputs.run-id }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/baseline
+      - name: Compare the screenshot renderer pins
+        id: renderer
+        env:
+          BASE: ${{ steps.baseline.outputs.base }}
+          SOURCE: ${{ steps.baseline.outputs.source }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # A push compares with its own drawing. Older committed pictures predate the store workflow.
+          if [[ "$BASE" == "$(git rev-parse HEAD)" || "$SOURCE" == tree ]]; then exit 0; fi
+          pins() {
+            local requirements
+            requirements=$(git show "$1:.github/workflows/screenshot_store.yml" |
+              awk '$1 == "python" && $2 == "-m" && $3 == "pip" && $4 == "install" && $5 == "-r" {print $6}')
+            [[ -n "$requirements" && "$requirements" != *$'\n'* ]] || { echo "Unknown renderer requirements at $1" >&2; return 1; }
+            git show "$1:$requirements" |
+              awk '{sub(/#.*/, ""); gsub(/[[:space:]]/, ""); print tolower($0)}' |
+              grep -E '^(aqt\[qt\]|anki|pyqt6([-_.][[:alnum:]_.-]+)?)==' | LC_ALL=C sort -u
+          }
+          before=$(pins "$BASE")
+          after=$(pins HEAD)
+          if [[ "$before" != "$after" ]]; then echo 'changed=true' >> "$GITHUB_OUTPUT"; fi
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
@@ -185,13 +209,51 @@ jobs:
           key: ankiquest-art-${{ hashFiles('ankiquest-art.json') }}
       - name: Fetch the companion pictures
         run: cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- art
+      - name: Redraw the base with the installed renderer
+        if: steps.renderer.outputs.changed == 'true'
+        env:
+          BASE: ${{ steps.baseline.outputs.base }}
+          ANKIQUEST_SCREENSHOTS_DIR: ${{ runner.temp }}/redrawn-baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          source="$RUNNER_TEMP/screenshot-base"
+          git worktree add --detach "$source" "$BASE"
+          cd "$source"
+          test "$(git rev-parse HEAD)" = "$BASE"
+          CARGO_TARGET_DIR="$RUNNER_TEMP/base-target" cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- art
+          python tests/draw_screenshots.py -v
+
+          # Only the renderer changed between these two drawings of the base. Keep both for review.
+          stored="$RUNNER_TEMP/baseline"
+          diff -u <(cd "$stored" && printf '%s\n' desktop-*.png) <(cd "$ANKIQUEST_SCREENSHOTS_DIR" && printf '%s\n' desktop-*.png)
+          echo "Redrew the screenshot baseline of $BASE. PNG files changed by the renderer:" >> "$GITHUB_STEP_SUMMARY"
+          for file in "$stored"/desktop-*.png; do
+            test -f "$file"
+            if ! cmp -s "$file" "$ANKIQUEST_SCREENSHOTS_DIR/${file##*/}"; then
+              printf -- '- %s\n' "${file##*/}" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
       - name: Compare the screenshots with the baseline
         env:
-          ANKIQUEST_SCREENSHOTS_BASELINE: ${{ runner.temp }}/baseline
+          ANKIQUEST_SCREENSHOTS_BASELINE: ${{ runner.temp }}/${{ steps.renderer.outputs.changed == 'true' && 'redrawn-baseline' || 'baseline' }}
           BASE: ${{ steps.baseline.outputs.base }}
+        shell: bash
         run: |
           echo "Comparing with the screenshot baseline of $BASE" >> "$GITHUB_STEP_SUMMARY"
           python tests/draw_screenshots.py -v
+          # The drawing tests check each current screen. Also catch a removed screen.
+          diff -u <(cd "$ANKIQUEST_SCREENSHOTS_BASELINE" && printf '%s\n' desktop-*.png) <(cd build/screenshots && printf '%s\n' desktop-*.png)
+      - name: Keep both renderer baselines
+        if: always() && steps.renderer.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screenshot-renderer-baselines
+          path: |
+            ${{ runner.temp }}/baseline/
+            ${{ runner.temp }}/redrawn-baseline/
+          retention-days: 30
+          if-no-files-found: error
       # This commit's drawings: the banner job draws from them, and after a
       # failure they are the new screens to review.
       - name: Keep the screenshots
