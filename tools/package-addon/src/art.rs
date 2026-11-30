@@ -32,9 +32,9 @@ const PICTURES: &str = "addon-art.zip";
 /// AnkiQuest-Art's releases and their pin, shared with the other assets
 /// (see `release`).
 const SOURCE: Source = Source {
-    pin: "ankiquest-art.json",
+    pin: PIN,
     repository: "AnkiQuest-Art",
-    releases: "https://github.com/AnkiQuest-Art/releases/download",
+    releases: RELEASES,
     local_dir: "ANKIQUEST_ART_DIR",
     cache_dir: "ANKIQUEST_ART_CACHE",
     cache_name: "ankiquest-art",
