@@ -2,6 +2,7 @@
 
 import unittest
 from datetime import timedelta
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from addon_loader import load_module
@@ -28,6 +29,47 @@ class ReviewOffsetTests(unittest.TestCase):
         offsets.record(profile, None, NOW, offset=-60)
         self.assertEqual(offsets.journal(profile), {NOW - 1_000: 180})
         offsets.record(None, NOW, NOW, offset=0)
+
+    def test_answers_noted_in_the_same_millisecond_get_their_own_rows(self):
+        profile = {}
+        with patch.object(offsets, "offset_at", side_effect=(-60, 180)):
+            offsets.answered(profile, 9, None, NOW)
+            offsets.answered(profile, 9, None, NOW)
+        rows = [NOW - 2, NOW - 1]
+
+        def scalar(_sql, _card, earliest, latest):
+            return max((row for row in rows if earliest <= row <= latest), default=None)
+
+        offsets.settle(profile, offsets.find(offsets.pending(profile), SimpleNamespace(scalar=scalar)))
+        self.assertEqual({NOW - 2: -60, NOW - 1: 180}, offsets.journal(profile))
+        self.assertNotIn(offsets.PENDING_KEY, profile)
+
+    def test_an_answer_settles_once(self):
+        profile = {}
+        offsets.answered(profile, 9, NOW / 1000 - 1, NOW)
+        found = offsets.find(offsets.pending(profile), SimpleNamespace(scalar=lambda *_args: NOW))
+        offsets.settle(profile, found)
+        offsets.prune(profile, NOW, NOW)
+        offsets.settle(profile, found)
+        self.assertEqual({}, offsets.journal(profile))
+
+    def test_an_answer_noted_during_the_lookup_stays_pending(self):
+        profile = {}
+        offsets.answered(profile, 9, None, NOW)
+        found = offsets.find(offsets.pending(profile), SimpleNamespace(scalar=lambda *_args: NOW))
+        offsets.answered(profile, 9, None, NOW + 5_000)
+        offsets.settle(profile, found)
+        self.assertEqual([NOW + 5_000], [answer.at_ms for answer in offsets.pending(profile)])
+
+    def test_malformed_pending_answers_are_ignored(self):
+        self.assertEqual([], offsets.pending({offsets.PENDING_KEY: "nope"}))
+        self.assertEqual([], offsets.pending({offsets.PENDING_KEY: [[1, 2], ["x", 1, 2, 3], None]}))
+        self.assertEqual([], offsets.pending(None))
+
+    def test_the_pending_answers_are_plain_lists(self):
+        profile = {}
+        offsets.answered(profile, 9, None, NOW)
+        self.assertIs(list, type(profile[offsets.PENDING_KEY][0]))
 
     def test_stamps_go_only_on_journaled_rows(self):
         rows = [{"id": 1, "cid": 9}, {"id": 2, "cid": 9}]

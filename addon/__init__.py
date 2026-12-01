@@ -82,16 +82,11 @@ class Refresh:
 
     show_feedback: bool
     mode: UploadMode
-    # The answers this upload must stamp, as (card id, answered at) pairs answered while
-    # another upload ran. Their revlog lookup happens on the upload thread, before the
-    # worker reads the journal, so the stamp reaches the review it belongs to.
-    answered: tuple = ()
 
     def merged(self, other):
         if other is None:
             return self
-        answered = self.answered + tuple(a for a in other.answered if a not in self.answered)
-        return Refresh(self.show_feedback or other.show_feedback, max(self.mode, other.mode), answered)
+        return Refresh(self.show_feedback or other.show_feedback, max(self.mode, other.mode))
 
 
 @dataclass(frozen=True)
@@ -330,8 +325,8 @@ def client():
     return Client(settings.get("url", ""), settings.get("user", ""), settings.get("token", ""), anki.lang.current_lang)
 
 
-def refresh(show_feedback, resync=False, answered=()):
-    _request_upload(Refresh(show_feedback, UploadMode.RESYNC if resync else UploadMode.PENDING, answered))
+def refresh(show_feedback, resync=False):
+    _request_upload(Refresh(show_feedback, UploadMode.RESYNC if resync else UploadMode.PENDING))
 
 
 def _upload_prefs(api):
@@ -507,17 +502,18 @@ def _request_upload(request, *, attempts=0):
         if target.current(client()):
             deck_names._remember(prefs, api, records)
 
+    def find_answers():
+        # Answers whose lookup has not run or failed are looked up here, before the rows are stamped.
+        try:
+            return review_offsets.find(review_offsets.pending(prefs), col.db)
+        except Exception as error:
+            print("ankiquest review offset:", error)
+            return {}
+
     def work():
         check_target()
-        # The answers queued with this upload are stamped on this thread, before the
-        # journal below reads them, so a review never uploads without its offset.
-        for card_id, answered_at in request.answered:
-            try:
-                answered = col.db.scalar("select max(id) from revlog where cid = ?", card_id)
-                review_offsets.record(prefs, answered, answered_at)
-            except Exception as e:
-                print("ankiquest review offset:", e)
-        stamps = review_offsets.journal(prefs)
+        answers = find_answers()
+        stamps = review_offsets.with_found(review_offsets.journal(prefs), answers)
         window = col.db.all(WINDOW_SQL, window_start)
         present, candidates, restored = reconcile(window, recent, start, mark)
         deleted = check_deletes(col.db, present, candidates)
@@ -567,7 +563,7 @@ def _request_upload(request, *, attempts=0):
                 mw.taskman.run_on_main(lambda count=sent_count: progress(count, max(count, total)))
             if not full:
                 check = resend_history(start, stamps) if resend_due else None
-                return max(known, mark), sorted(present), profile, sent_count, conquest_decks, check
+                return max(known, mark), sorted(present), profile, sent_count, conquest_decks, check, answers
 
     def resend_history(start, stamps):
         # A failed resend must not undo the upload before it; it is tried on a later upload.
@@ -615,7 +611,7 @@ def _request_upload(request, *, attempts=0):
 
     def uploaded(result):
         # Advance the mark only after the whole upload was accepted.
-        through, present, profile, sent, conquest_decks, check = result
+        through, present, profile, sent, conquest_decks, check, answers = result
         if resend_due:
             ease_resend.save(saved, ease_resend.finish(ease_resend.Resend.SENDING, check))
         uploaded_at = int(time.time() * 1000)
@@ -624,6 +620,7 @@ def _request_upload(request, *, attempts=0):
         deck_names._remember(prefs, api, conquest_decks)
         if resync:
             saved["resynced_day"] = day
+        review_offsets.settle(prefs, answers)
         review_offsets.prune(prefs, through, uploaded_at)
         keep_goal(profile)
         redraw()
@@ -1436,8 +1433,30 @@ def install_update(path, candidate, point):
 
 
 def on_answer(_reviewer, card, _ease):
-    """Uploads the answer; its time-zone offset is read on the upload thread."""
-    refresh(True, answered=((card.id, int(time.time() * 1000)),))
+    """Remembers the time zone the answer was made in, then uploads it."""
+    try:
+        _journal_answer(card)
+    except Exception as e:
+        print("ankiquest review offset:", e)
+    refresh(True)
+
+
+def _journal_answer(card):
+    """Notes the answer in the profile at once, and finds its revlog row in the background:
+    whether or not anything can upload, as a later upload stamps it."""
+    prefs, col = mw.pm.profile, mw.col
+    review_offsets.answered(prefs, card.id, getattr(card, "timer_started", None), int(time.time() * 1000))
+
+    def done(future):
+        try:
+            review_offsets.settle(prefs, future.result())
+        except Exception as e:
+            print("ankiquest review offset:", e)
+
+    # Only its done callback writes the profile, so the main thread stays the profile's only writer.
+    mw.taskman.run_in_background(
+        lambda: review_offsets.find(review_offsets.pending(prefs), col.db), done, uses_collection=True
+    )
 
 
 def on_sync():
