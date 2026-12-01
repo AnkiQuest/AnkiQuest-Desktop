@@ -19,7 +19,7 @@ function step(workflow, name) {
 
 test('the check downloads only the run the script found', () => {
   const wait = step(ci, 'Find the base commit\'s screenshot baseline');
-  assert.match(wait, /args: screenshot-baseline --artifact screenshot-baseline --minutes 30$/m);
+  assert.match(wait, /ankiquest-ci" screenshot-baseline --artifact screenshot-baseline --minutes 30'$/m);
   const download = step(ci, 'Download the screenshot baseline');
   assert.match(download, /run-id: \$\{\{ steps\.baseline\.outputs\.run-id \}\}/);
   assert.match(download, /name: screenshot-baseline\n/);

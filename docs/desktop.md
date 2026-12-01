@@ -73,18 +73,18 @@ The add-on tests run against AnkiQuest-Server `master`. They read:
 
 Neither is committed. AnkiQuest-Dev's `ankiquest-ci` copies them from a
 shallow, sparse clone of `master`, and the **Desktop** jobs do so before
-the tests (without Nix: `cargo run --manifest-path
-../AnkiQuest-Dev/tools/ci/Cargo.toml -- server-data`):
+the tests:
 
 ```sh
-nix run github:AnkiQuest/AnkiQuest-Dev#ci -- server-data
+cargo install --locked --git https://github.com/AnkiQuest/AnkiQuest-Dev ankiquest-ci
+ankiquest-ci server-data
 ```
 
 To test a server change before it reaches `master`, copy from its
 checkout instead:
 
 ```sh
-nix run github:AnkiQuest/AnkiQuest-Dev#ci -- server-data --from ../AnkiQuest-Server
+ankiquest-ci server-data --from ../AnkiQuest-Server
 ```
 
 Never add a fixture or example here: change Server first. A server change
