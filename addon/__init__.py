@@ -35,6 +35,7 @@ from .client import (
     ServerError,
     Client,
     check_deletes,
+    corrected_rows,
     offset_west_min,
     reconcile,
     rows_to_reviews,
@@ -516,6 +517,7 @@ def _request_upload(request, *, attempts=0):
         stamps = review_offsets.with_found(review_offsets.journal(prefs), answers)
         window = col.db.all(WINDOW_SQL, window_start)
         present, candidates, restored = reconcile(window, recent, start, mark)
+        restored.extend(corrected_rows(col.db, stamps, start, restored))
         deleted = check_deletes(col.db, present, candidates)
         total = col.db.scalar(COUNT_SQL, start) if history else 0
         known = start
@@ -563,7 +565,9 @@ def _request_upload(request, *, attempts=0):
                 mw.taskman.run_on_main(lambda count=sent_count: progress(count, max(count, total)))
             if not full:
                 check = resend_history(start, stamps) if resend_due else None
-                return max(known, mark), sorted(present), profile, sent_count, conquest_decks, check, answers
+                through = max(known, mark)
+                settled = {row for row in stamps if row <= through}
+                return through, sorted(present), profile, sent_count, conquest_decks, check, answers, settled
 
     def resend_history(start, stamps):
         # A failed resend must not undo the upload before it; it is tried on a later upload.
@@ -611,7 +615,7 @@ def _request_upload(request, *, attempts=0):
 
     def uploaded(result):
         # Advance the mark only after the whole upload was accepted.
-        through, present, profile, sent, conquest_decks, check, answers = result
+        through, present, profile, sent, conquest_decks, check, answers, settled = result
         if resend_due:
             ease_resend.save(saved, ease_resend.finish(ease_resend.Resend.SENDING, check))
         uploaded_at = int(time.time() * 1000)
@@ -621,7 +625,7 @@ def _request_upload(request, *, attempts=0):
         if resync:
             saved["resynced_day"] = day
         review_offsets.settle(prefs, answers)
-        review_offsets.prune(prefs, through, uploaded_at)
+        review_offsets.prune(prefs, settled, uploaded_at)
         keep_goal(profile)
         redraw()
         if history:

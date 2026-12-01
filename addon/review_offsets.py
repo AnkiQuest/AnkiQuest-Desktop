@@ -127,11 +127,11 @@ def stamp(reviews, entries):
     return reviews
 
 
-def prune(profile, uploaded_through, now_ms):
-    """Drops the entries of reviews uploaded through `uploaded_through`, and any older than KEEP_MS."""
+def prune(profile, settled, now_ms):
+    """Drops only offsets the upload saw, plus expired entries. A concurrent lookup can add more."""
     if profile is None:
         return
     entries = journal(profile)
-    kept = {k: v for k, v in entries.items() if k > uploaded_through and k > now_ms - KEEP_MS}
+    kept = {k: v for k, v in entries.items() if k not in settled and k > now_ms - KEEP_MS}
     if kept or JOURNAL_KEY in profile:
         profile[JOURNAL_KEY] = kept

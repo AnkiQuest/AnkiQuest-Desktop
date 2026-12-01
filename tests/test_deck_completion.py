@@ -625,6 +625,30 @@ class RefreshTests(unittest.TestCase):
         sent = self.api.upload.call_args.args[0]
         self.assertEqual([row], [r["id"] for r in sent if "offset_west_min" in r])
 
+    def test_a_late_offset_corrects_only_its_already_uploaded_review(self):
+        self.use_revlog()
+        db = self.mw.col.db
+        read = db.scalar.side_effect
+        # A previous review in the same upload has no locally recorded offset.
+        self.db.execute("insert into revlog values (?, 8, 1, 3, 1000, 1, 3)", (self.now,))
+        db.scalar.side_effect = OSError("temporarily locked")
+        with patch.object(self.addon.review_offsets, "offset_at", return_value=-60), patch("builtins.print"):
+            row = self.answer()
+            self.run_queued()
+        self.assertEqual(row, self.addon._upload_prefs(self.api)["through"])
+        self.assertTrue(all("offset_west_min" not in r for r in self.api.upload.call_args.args[0]))
+
+        # The next normal upload runs after the undo window. The cursor stays advanced.
+        self.now += self.addon.UNDO_WINDOW_MS + 1_000
+        db.scalar.side_effect = read
+        self.addon.refresh(False)
+        self.run_queued()
+        self.assertEqual([(row, -60)], [(r["id"], r.get("offset_west_min")) for r in self.api.upload.call_args.args[0]])
+        self.assertEqual(row, self.addon._upload_prefs(self.api)["through"])
+        self.addon.refresh(False)
+        self.run_queued()
+        self.assertEqual([], self.api.upload.call_args.args[0])
+
 
 if __name__ == "__main__":
     unittest.main()

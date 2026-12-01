@@ -18,13 +18,12 @@ _LOCAL_NETWORKS = tuple(
 
 MAX_PENDING = 5000
 MAX_DELETES = 100
-DELETE_QUERY_SIZE = 500
+ID_QUERY_SIZE = 500
 UNDO_WINDOW_MS = 2 * 86_400_000
-REVIEW_FILTER = "where id > ? and ease > 0 and type < 4"
-WINDOW_SQL = (
-    "select id, cid, lastIvl, ivl, time, type, ease from revlog "
-    + REVIEW_FILTER + " order by id"
-)
+REVIEW_COLUMNS = "select id, cid, lastIvl, ivl, time, type, ease from revlog "
+ELIGIBLE = "ease > 0 and type < 4"
+REVIEW_FILTER = "where id > ? and " + ELIGIBLE
+WINDOW_SQL = REVIEW_COLUMNS + REVIEW_FILTER + " order by id"
 PENDING_SQL = WINDOW_SQL + " limit %d" % MAX_PENDING
 COUNT_SQL = "select count(*) from revlog " + REVIEW_FILTER
 # Why the server left other players out of an answer: "upload_first" until the player's
@@ -340,11 +339,22 @@ def reconcile(window_rows, recent, known, mark):
     return present, deleted, restored
 
 
+def corrected_rows(db, stamps, start, restored):
+    """Eligible rows behind the cursor whose offset arrived after their upload."""
+    ids = sorted({key for key in stamps if key <= start} - {row[0] for row in restored})
+    rows = []
+    for pos in range(0, len(ids), ID_QUERY_SIZE):
+        batch = ids[pos:pos + ID_QUERY_SIZE]
+        marks = ",".join("?" for _ in batch)
+        rows.extend(db.all(REVIEW_COLUMNS + f"where id in ({marks}) and {ELIGIBLE} order by id", *batch))
+    return rows
+
+
 def check_deletes(db, present, candidates):
     """Check the raw revlog before deleting, including rows ineligible for upload."""
     deleted = []
-    for start in range(0, len(candidates), DELETE_QUERY_SIZE):
-        ids = candidates[start:start + DELETE_QUERY_SIZE]
+    for start in range(0, len(candidates), ID_QUERY_SIZE):
+        ids = candidates[start:start + ID_QUERY_SIZE]
         placeholders = ",".join("?" for _ in ids)
         found = {row[0] for row in db.all("select id from revlog where id in (%s)" % placeholders, *ids)}
         present.update(found)
