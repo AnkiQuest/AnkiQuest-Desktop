@@ -51,20 +51,8 @@ cargo run --manifest-path tools/package-addon/Cargo.toml -- --output ankiquest.a
 The screenshots and the banner are drawn, not captured by hand. `tests/draw_screenshots.py` renders each add-on screen offscreen from the fake players and server replies in `tests/screenshots/data.json`, with a fixed clock, the fonts in `tests/screenshots/fonts` and fixed window sizes, into `build/screenshots/desktop-*.png`. The screenshots are not committed: the [latest master baseline](https://github.com/AnkiQuest/AnkiQuest-Desktop/actions/workflows/screenshot_store.yml?query=branch%3Amaster) is the `screenshot-baseline` artifact of the newest "Store screenshot baseline" run. CI's "Screenshots" job draws the screens again and compares them with the baseline of the commit a change is based on; a change to a screen fails it by design, and its `screenshots` artifact holds the new drawings to review. `ankiquest-banner`, the banner tool every AnkiQuest repository shares ([AnkiQuest-Dev](https://github.com/AnkiQuest/AnkiQuest-Dev#readme-banner-and-social-preview)), draws `docs/graphics/banner_readme.png` and `social_preview.png` from those drawings and the duo master of the AnkiQuest-Art release pinned in `ankiquest-art.json`, unzipped from its `masters.zip` into `art/`; `docs/graphics/banner.toml` lists its inputs. CI's "banner" job draws it again from the same run's screenshots and fails when the committed images differ in any pixel. After changing a screen, redraw the banner on Ubuntu 24.04 with the 26.9.4 requirements installed (`--record` runs `tests/draw_screenshots.py` first):
 
 ```sh
-(
-  set -eu
-  art_stage=$(mktemp -d)
-  art_tag=$(node -p 'require("./ankiquest-art.json").tag')
-  for art_asset in masters.zip manifest.json; do
-    curl -fsSL -o "$art_stage/$art_asset" \
-      "https://github.com/AnkiQuest/AnkiQuest-Art/releases/download/$art_tag/$art_asset"
-    art_hash=$(node -p 'require("./ankiquest-art.json").assets[process.argv[1]]' "$art_asset")
-    printf '%s  %s\n' "$art_hash" "$art_stage/$art_asset" | sha256sum --check
-  done
-  mkdir -p art
-  unzip -qo "$art_stage/masters.zip" -d art
-  cp "$art_stage/manifest.json" art/manifest.json
-) &&
+cargo install --locked --git https://github.com/AnkiQuest/AnkiQuest-Dev ankiquest-ci ankiquest-banner &&
+ankiquest-ci art --out art masters.zip manifest.json &&
 cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- art &&
 ankiquest-banner --server . --record
 ```
