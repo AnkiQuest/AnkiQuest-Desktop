@@ -45,6 +45,7 @@ jobs:
         run: |
           bash .github/scripts/ubuntu-archive.sh
           sudo apt-get install -y -qq libegl1 libgl1 libxkbcommon0 libfontconfig1 libnss3 libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxkbfile1 libasound2t64
+          # The Screenshots job reads this install line to find each revision's renderer pins.
           python -m pip install -r tests/requirements-anki-26.9.4.txt
       - name: Fetch the companion pictures
         run: cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- art

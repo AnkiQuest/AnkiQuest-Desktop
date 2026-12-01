@@ -30,11 +30,16 @@ On Windows, activate `.venv\Scripts\Activate.ps1` and set
 Python interpreter. It verifies the hashes of the Anki and Qt wheels, then
 reads the Python source and Qt declarations as data. It checks add-on syntax
 against Python 3.9's grammar, host imports, hook names, main-window services
-and the timer and collection signatures used in the smoke test. Runtime
-behaviour and rendering are covered on the current Anki release.
+and the timer and collection signatures used in the smoke test. It also
+runs the add-on tests that use stand-ins on Python 3.9, with the shared
+server fixtures and companion pictures. CI does not run Anki 24.11 itself.
+The current Anki release covers real host behaviour and rendering.
 
 ```sh
 python -m unittest discover -s tests -p anki_24_11_api.py -v
+cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- server-data
+cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- art
+python3.9 tests/without_anki.py -v
 ```
 
 For an offline run, set `ANKIQUEST_24_11_WHEELS` to a directory containing

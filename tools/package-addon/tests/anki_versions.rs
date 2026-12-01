@@ -52,6 +52,17 @@ fn minimum_uses_release_sources() {
 }
 
 #[test]
+fn minimum_runs_addon_on_python_39() {
+    let legacy = job(CI, "desktop-compat");
+    let python = legacy
+        .iter()
+        .rposition(|line| line.starts_with("python-version:"))
+        .expect("the minimum job must select Python");
+    assert_eq!(legacy[python], "python-version: '3.9'");
+    assert!(legacy[python..].contains(&"run: python tests/without_anki.py -v"));
+}
+
+#[test]
 fn renderer_uses_the_exact_base() {
     let steps = job(CI, "screenshots");
     let position = |line: &str| steps.iter().position(|step| *step == line).expect(line);

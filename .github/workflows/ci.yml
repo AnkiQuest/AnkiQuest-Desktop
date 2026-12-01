@@ -66,6 +66,22 @@ jobs:
       - name: Check add-on syntax and host APIs against the 24.11 release sources
         if: needs.changes.outputs.code == 'true'
         run: python -m unittest discover -s tests -p anki_24_11_api.py -v
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: needs.changes.outputs.code == 'true'
+        with:
+          workspaces: tools/package-addon
+      - name: Stage the fixtures and companion pictures for the add-on tests
+        if: needs.changes.outputs.code == 'true'
+        run: |
+          cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- server-data
+          cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- art
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: needs.changes.outputs.code == 'true'
+        with:
+          python-version: '3.9'
+      - name: Test add-on behaviour on Python 3.9 without Anki or Qt
+        if: needs.changes.outputs.code == 'true'
+        run: python tests/without_anki.py -v
 
   desktop:
     name: Desktop (Anki 26.9.4)
