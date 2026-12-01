@@ -5,18 +5,3 @@ server_data:
   - {from: docs/api/examples, to: tests/api-examples}
 
 other_concurrency: [ankiquest_labels.yml, ubuntu-archive.yml, zizmor.yml]
-
-checks:
-  - name: only the run that was found is compared with
-    files: [.github/workflows/ci.yml]
-    step: Download the screenshot baseline
-    contains: ["name: screenshot-baseline\n", "run-id: ${{ steps.baseline.outputs.run-id }}"]
-    absent: [continue-on-error]
-  - name: only master pushes and dispatches store a baseline
-    files: [.github/workflows/screenshot_store.yml]
-    contains: ["on:\n  push:\n    branches:\n      - master\n"]
-    absent: [pull_request]
-  - name: an empty baseline is not stored
-    files: [.github/workflows/screenshot_store.yml]
-    step: Upload the baseline
-    contains: ["name: screenshot-baseline\n", "if-no-files-found: error"]

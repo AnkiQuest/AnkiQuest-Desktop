@@ -208,7 +208,7 @@ jobs:
       screens-artifact: screenshots
       screens-path: build/screenshots
 
-  # The shared workflow rules and this repository's (.github/ankiquest-ci.yml).
+  # The shared workflow rules and this repository's (.github/tests).
   workflow-tests:
     name: Workflow tests
     needs: changes
@@ -222,10 +222,11 @@ jobs:
         uses: AnkiQuest/AnkiQuest-Dev/.github/actions/ankiquest-ci@master
         with:
           args: workflows
-      - name: Check the screenshot baseline steps
-        uses: AnkiQuest/AnkiQuest-Dev/.github/actions/ankiquest-ci@master
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          args: checks
+          node-version: '22'
+      - name: Test the screenshot workflows
+        run: node --experimental-strip-types --test '.github/tests/*.test.ts'
 
   addon-package:
     name: Add-on archive
