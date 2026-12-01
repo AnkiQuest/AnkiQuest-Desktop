@@ -21,6 +21,13 @@ SPANISH = {
     "I conquered a card!": "¡He conquistado una tarjeta!",
     "Your study companion.": "Tu compañero de estudio.",
     "Study companion": "Compañero de estudio",
+    "RWKV forecast": "Previsión RWKV",
+    "if you stop reviewing now": "si dejas de repasar ahora",
+    "due %d | near %d | safe %d": "vencidas %d | cerca %d | seguras %d",
+    "due %d · +%d in 1 h · +%d in 3 h · %d by tomorrow": "vencidas %d · +%d en 1 h · +%d en 3 h · %d para mañana",
+    "RWKV recall now": "Recuerdo RWKV ahora",
+    "%d of %d card (%s) below %s": "%d de %d tarjeta (%s) por debajo de %s", "%d of %d cards (%s) below %s": "%d de %d tarjetas (%s) por debajo de %s",
+    "%d of %d card (%s) below its desired retention": "%d de %d tarjeta (%s) por debajo de su retención deseada", "%d of %d cards (%s) below their desired retention": "%d de %d tarjetas (%s) por debajo de su retención deseada",
     "Today's companion (debug)": "Compañero de estudio (depuración)",
     "Follow today's streak": "Seguir la racha de hoy",
     "Shown mood and pose:": "Ánimo y pose mostrados:",
@@ -28,6 +35,10 @@ SPANISH = {
     "Reviews for hopeful (1 or more)": "Repasos para hopeful (1 o más)",
     "Frozen days for frozen 2 (2 or more)": "Días congelados para frozen 2 (2 o más)",
     "Frozen days for frozen 3 (more than frozen 2)": "Días congelados para frozen 3 (más que frozen 2)",
+    "Minutes before a freeze (1 or more)": "Minutos antes de una congelación (1 o más)",
+    "Days away for neglected (1 or more)": "Días de ausencia para neglected (1 o más)",
+    "Days away for abandoned (more than neglected)": "Días de ausencia para abandoned (más que neglected)",
+    "Days away for dead (more than abandoned)": "Días de ausencia para dead (más que abandoned)",
     "Streak days for hot (2 or more)": "Días de racha para hot (2 o más)",
     "Streak days for blazing (more than hot)": "Días de racha para blazing (más que hot)",
     "Streak days for legend (more than blazing)": "Días de racha para legend (más que blazing)",
@@ -44,6 +55,10 @@ SPANISH = {
     "Could not save your study companion (%s).": "No se pudo guardar tu compañero de estudio (%s).",
     "Study companion saved.": "Compañero de estudio guardado.",
     "Waiting for today’s study to sync.": "Esperando a que se sincronice el estudio de hoy.",
+    "A freeze is protecting your streak.": "Una congelación protege tu racha.",
+    "Your companion has been waiting a few days.": "Tu compañero lleva unos días esperando.",
+    "Your companion has been waiting a week or more.": "Tu compañero lleva una semana o más esperando.",
+    "Your companion has been waiting a month or more.": "Tu compañero lleva un mes o más esperando.",
     "Asleep: study a card to start a streak.": "Durmiendo: estudia una tarjeta para empezar una racha.",
     "Sad: your %d-day streak is waiting for today’s study.": "Tristeza: tu racha de %d días espera el estudio de hoy.",
     "Frozen: a freeze kept your streak. Study today to thaw.": "Bajo cero: una congelación salvó tu racha. Estudia hoy para descongelarla.",
@@ -182,6 +197,13 @@ GERMAN = {
     "Check for picture": "Nach Bild suchen", "Could not load the card (%s).": "Die Karte konnte nicht geladen werden (%s).",
     "Could not update the card (%s).": "Die Karte konnte nicht aktualisiert werden (%s).",
     "It is too late to undo this share.": "Das Teilen lässt sich nicht mehr rückgängig machen.",
+    "RWKV forecast": "RWKV-Prognose",
+    "if you stop reviewing now": "wenn du jetzt aufhörst zu wiederholen",
+    "due %d | near %d | safe %d": "fällig %d | knapp %d | sicher %d",
+    "due %d · +%d in 1 h · +%d in 3 h · %d by tomorrow": "fällig %d · +%d in 1 Std. · +%d in 3 Std. · %d bis morgen",
+    "RWKV recall now": "RWKV-Erinnerung jetzt",
+    "%d of %d card (%s) below %s": "%d von %d Karte (%s) unter %s", "%d of %d cards (%s) below %s": "%d von %d Karten (%s) unter %s",
+    "%d of %d card (%s) below its desired retention": "%d von %d Karte (%s) unter ihrer gewünschten Merkquote", "%d of %d cards (%s) below their desired retention": "%d von %d Karten (%s) unter ihrer gewünschten Merkquote",
     "Label saved.": "Bezeichnung gespeichert.", "Label removed.": "Bezeichnung entfernt.",
     "Share taken back where possible.": "Das Teilen wurde soweit möglich rückgängig gemacht.",
     "I conquered a card!": "Ich habe eine Karte gemeistert!",
@@ -194,6 +216,10 @@ GERMAN = {
     "Reviews for hopeful (1 or more)": "Wiederholungen für hopeful (1 oder mehr)",
     "Frozen days for frozen 2 (2 or more)": "Gefrorene Tage für frozen 2 (2 oder mehr)",
     "Frozen days for frozen 3 (more than frozen 2)": "Gefrorene Tage für frozen 3 (mehr als frozen 2)",
+    "Minutes before a freeze (1 or more)": "Minuten vor einem Freeze (1 oder mehr)",
+    "Days away for neglected (1 or more)": "Tage ohne Lernen für neglected (1 oder mehr)",
+    "Days away for abandoned (more than neglected)": "Tage ohne Lernen für abandoned (mehr als neglected)",
+    "Days away for dead (more than abandoned)": "Tage ohne Lernen für dead (mehr als abandoned)",
     "Streak days for hot (2 or more)": "Serientage für hot (2 oder mehr)",
     "Streak days for blazing (more than hot)": "Serientage für blazing (mehr als hot)",
     "Streak days for legend (more than blazing)": "Serientage für legend (mehr als blazing)",
@@ -210,6 +236,10 @@ GERMAN = {
     "Could not save your study companion (%s).": "Dein Lernbegleiter konnte nicht gespeichert werden (%s).",
     "Study companion saved.": "Lernbegleiter gespeichert.",
     "Waiting for today’s study to sync.": "Warte darauf, dass das heutige Lernen synchronisiert wird.",
+    "A freeze is protecting your streak.": "Ein Freeze schützt deinen Streak.",
+    "Your companion has been waiting a few days.": "Dein Begleiter wartet seit ein paar Tagen.",
+    "Your companion has been waiting a week or more.": "Dein Begleiter wartet seit mindestens einer Woche.",
+    "Your companion has been waiting a month or more.": "Dein Begleiter wartet seit mindestens einem Monat.",
     "Asleep: study a card to start a streak.": "Schläft: Lerne eine Karte, um einen Streak zu beginnen.",
     "Sad: your %d-day streak is waiting for today’s study.": "Traurig: Dein %d-Tage-Streak wartet auf das heutige Lernen.",
     "Frozen: a freeze kept your streak. Study today to thaw.": "Eingefroren: Ein Freeze hat deinen Streak gehalten. Lerne heute zum Auftauen.",
@@ -317,6 +347,13 @@ FRENCH = {
     "Check for picture": "Chercher l’image", "Could not load the card (%s).": "Impossible de charger la carte (%s).",
     "Could not update the card (%s).": "Impossible de mettre à jour la carte (%s).",
     "It is too late to undo this share.": "Il est trop tard pour annuler ce partage.",
+    "RWKV forecast": "Prévision RWKV",
+    "if you stop reviewing now": "si tu arrêtes de réviser maintenant",
+    "due %d | near %d | safe %d": "dues %d | proches %d | sûres %d",
+    "due %d · +%d in 1 h · +%d in 3 h · %d by tomorrow": "dues %d · +%d dans 1 h · +%d dans 3 h · %d d’ici demain",
+    "RWKV recall now": "Rappel RWKV maintenant",
+    "%d of %d card (%s) below %s": "%d carte sur %d (%s) sous %s", "%d of %d cards (%s) below %s": "%d cartes sur %d (%s) sous %s",
+    "%d of %d card (%s) below its desired retention": "%d carte sur %d (%s) sous sa rétention souhaitée", "%d of %d cards (%s) below their desired retention": "%d cartes sur %d (%s) sous leur rétention souhaitée",
     "Label saved.": "Nom enregistré.", "Label removed.": "Nom supprimé.",
     "Share taken back where possible.": "Le partage a été annulé dans la mesure du possible.",
     "I conquered a card!": "J’ai maîtrisé une carte !",
@@ -329,6 +366,10 @@ FRENCH = {
     "Reviews for hopeful (1 or more)": "Révisions pour hopeful (1 ou plus)",
     "Frozen days for frozen 2 (2 or more)": "Jours gelés pour frozen 2 (2 ou plus)",
     "Frozen days for frozen 3 (more than frozen 2)": "Jours gelés pour frozen 3 (plus que frozen 2)",
+    "Minutes before a freeze (1 or more)": "Minutes avant un gel (1 ou plus)",
+    "Days away for neglected (1 or more)": "Jours sans révision pour neglected (1 ou plus)",
+    "Days away for abandoned (more than neglected)": "Jours sans révision pour abandoned (plus que neglected)",
+    "Days away for dead (more than abandoned)": "Jours sans révision pour dead (plus que abandoned)",
     "Streak days for hot (2 or more)": "Jours de série pour hot (2 ou plus)",
     "Streak days for blazing (more than hot)": "Jours de série pour blazing (plus que hot)",
     "Streak days for legend (more than blazing)": "Jours de série pour legend (plus que blazing)",
@@ -345,6 +386,10 @@ FRENCH = {
     "Could not save your study companion (%s).": "Impossible d’enregistrer ton compagnon d’étude (%s).",
     "Study companion saved.": "Compagnon d’étude enregistré.",
     "Waiting for today’s study to sync.": "En attente de la synchronisation de l’étude du jour.",
+    "A freeze is protecting your streak.": "Un gel protège ta série.",
+    "Your companion has been waiting a few days.": "Ton compagnon attend depuis quelques jours.",
+    "Your companion has been waiting a week or more.": "Ton compagnon attend depuis au moins une semaine.",
+    "Your companion has been waiting a month or more.": "Ton compagnon attend depuis au moins un mois.",
     "Asleep: study a card to start a streak.": "Sommeil : étudie une carte pour commencer une série.",
     "Sad: your %d-day streak is waiting for today’s study.": "Tristesse : ta série de %d jours attend l’étude du jour.",
     "Frozen: a freeze kept your streak. Study today to thaw.": "Gel : un gel a protégé ta série. Étudie aujourd’hui pour dégeler.",
@@ -452,6 +497,13 @@ PORTUGUESE = {
     "Check for picture": "Procurar imagem", "Could not load the card (%s).": "Não foi possível carregar o cartão (%s).",
     "Could not update the card (%s).": "Não foi possível atualizar o cartão (%s).",
     "It is too late to undo this share.": "Já é tarde para anular esta partilha.",
+    "RWKV forecast": "Previsão RWKV",
+    "if you stop reviewing now": "se parares de rever agora",
+    "due %d | near %d | safe %d": "vencidos %d | perto %d | seguros %d",
+    "due %d · +%d in 1 h · +%d in 3 h · %d by tomorrow": "vencidos %d · +%d em 1 h · +%d em 3 h · %d até amanhã",
+    "RWKV recall now": "Recordação RWKV agora",
+    "%d of %d card (%s) below %s": "%d de %d cartão (%s) abaixo de %s", "%d of %d cards (%s) below %s": "%d de %d cartões (%s) abaixo de %s",
+    "%d of %d card (%s) below its desired retention": "%d de %d cartão (%s) abaixo da retenção desejada", "%d of %d cards (%s) below their desired retention": "%d de %d cartões (%s) abaixo da retenção desejada",
     "Label saved.": "Nome guardado.", "Label removed.": "Nome removido.",
     "Share taken back where possible.": "A partilha foi anulada onde foi possível.",
     "I conquered a card!": "Conquistei um cartão!",
@@ -464,6 +516,10 @@ PORTUGUESE = {
     "Reviews for hopeful (1 or more)": "Revisões para hopeful (1 ou mais)",
     "Frozen days for frozen 2 (2 or more)": "Dias congelados para frozen 2 (2 ou mais)",
     "Frozen days for frozen 3 (more than frozen 2)": "Dias congelados para frozen 3 (mais que frozen 2)",
+    "Minutes before a freeze (1 or more)": "Minutos antes de uma proteção (1 ou mais)",
+    "Days away for neglected (1 or more)": "Dias sem estudo para neglected (1 ou mais)",
+    "Days away for abandoned (more than neglected)": "Dias sem estudo para abandoned (mais que neglected)",
+    "Days away for dead (more than abandoned)": "Dias sem estudo para dead (mais que abandoned)",
     "Streak days for hot (2 or more)": "Dias de sequência para hot (2 ou mais)",
     "Streak days for blazing (more than hot)": "Dias de sequência para blazing (mais que hot)",
     "Streak days for legend (more than blazing)": "Dias de sequência para legend (mais que blazing)",
@@ -480,6 +536,10 @@ PORTUGUESE = {
     "Could not save your study companion (%s).": "Não foi possível guardar o teu companheiro de estudo (%s).",
     "Study companion saved.": "Companheiro de estudo guardado.",
     "Waiting for today’s study to sync.": "À espera de que o estudo de hoje sincronize.",
+    "A freeze is protecting your streak.": "Um congelamento protege a tua sequência.",
+    "Your companion has been waiting a few days.": "O teu companheiro está à espera há alguns dias.",
+    "Your companion has been waiting a week or more.": "O teu companheiro está à espera há uma semana ou mais.",
+    "Your companion has been waiting a month or more.": "O teu companheiro está à espera há um mês ou mais.",
     "Asleep: study a card to start a streak.": "A dormir: estuda um cartão para começar uma sequência.",
     "Sad: your %d-day streak is waiting for today’s study.": "Tristeza: a tua sequência de %d dias espera pelo estudo de hoje.",
     "Frozen: a freeze kept your streak. Study today to thaw.": "Gelo: um congelamento manteve a tua sequência. Estuda hoje para descongelar.",
@@ -596,8 +656,20 @@ def plural(one, other, count, translate=tr):
     return translate(one if singular else other)
 
 
+# The locales whose percent format writes a space before the sign, as Android's
+# NumberFormat.getPercentInstance renders them: de "62,9 %", fr "62,9 %", es/pt "62,9%".
+PERCENT_SPACE = frozenset(("de", "fr"))
+
+
+def percent(share):
+    """A share from 0 to 1 as the locale's percent, at most one decimal: 0.629 is "62,9 %" in
+    German and "62,9%" in Spanish; 0.9 is "90%" everywhere."""
+    shown = _locale().toString(share * 100, "f", 1).rstrip("0").rstrip(",.")
+    return shown + (" %" if language_code(_current()) in PERCENT_SPACE else "%")
+
+
 def _locale():
-    from aqt.qt import QLocale
+    from aqt.qt import QLocale  # noqa: F401
     return QLocale(_current().replace("-", "_"))
 
 
@@ -1489,6 +1561,7 @@ SPANISH.update({
     "Sign in to AnkiQuest": "Iniciar sesión en AnkiQuest",
     "State": "Estado",
     "Streak freezes off": "Congelaciones de racha desactivadas",
+    "Study history": "Historial de estudio",
     "Study time": "Tiempo de estudio",
     # Android's aq_server_outdated (AnkiQuest-Android#408).
     "Update your AnkiQuest server": "Actualiza tu servidor de AnkiQuest",
@@ -1529,6 +1602,7 @@ GERMAN.update({
     "Sign in to AnkiQuest": "Bei AnkiQuest anmelden",
     "State": "Status",
     "Streak freezes off": "Streak-Freezes ausgeschaltet",
+    "Study history": "Lernverlauf",
     "Study time": "Lernzeit",
     # Android's aq_server_outdated (AnkiQuest-Android#408).
     "Update your AnkiQuest server": "Aktualisiere deinen AnkiQuest-Server",
@@ -1569,6 +1643,7 @@ FRENCH.update({
     "Sign in to AnkiQuest": "Se connecter à AnkiQuest",
     "State": "État",
     "Streak freezes off": "Gels de série désactivés",
+    "Study history": "Historique d’étude",
     "Study time": "Temps d’étude",
     # Android's aq_server_outdated (AnkiQuest-Android#408).
     "Update your AnkiQuest server": "Mets à jour ton serveur AnkiQuest",
@@ -1609,6 +1684,7 @@ PORTUGUESE.update({
     "Sign in to AnkiQuest": "Iniciar sessão no AnkiQuest",
     "State": "Estado",
     "Streak freezes off": "Congelamentos de sequência desativados",
+    "Study history": "Histórico de estudo",
     "Study time": "Tempo de estudo",
     # Android's aq_server_outdated (AnkiQuest-Android#408).
     "Update your AnkiQuest server": "Atualize seu servidor do AnkiQuest",
