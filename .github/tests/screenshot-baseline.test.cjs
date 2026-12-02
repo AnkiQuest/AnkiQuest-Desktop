@@ -129,7 +129,10 @@ test('a commit from before the move uses its committed screenshots', async () =>
   const { args, calls, outputs } = harness({ tree });
   assert.equal('', await baseline(args));
   assert.deepEqual({ base: 'base-sha', source: 'tree', 'run-id': '' }, outputs);
-  assert.deepEqual({ 'baseline/desktop-today-light.png': 'today', 'baseline/desktop-inbox.png': 'inbox' }, calls.written);
+  assert.deepEqual(calls.written, {
+    [path.join('baseline', 'desktop-today-light.png')]: 'today',
+    [path.join('baseline', 'desktop-inbox.png')]: 'inbox',
+  });
   assert.deepEqual([], calls.runs);
 });
 
