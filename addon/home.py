@@ -920,11 +920,18 @@ def move_to_main_address(api, main):
     mw.taskman.run_in_background(lambda: there.devices() if _owns_request(_Job.MOVE, request) else None, done)
 
 
+def known_features(api):
+    """The features of the player's server from the cached /api/capabilities answer; None until it
+    is in. Reads the slot once, so the base and the features are from the same answer: uploads
+    call this off the main thread, where the slot can change between two reads."""
+    known = local["capabilities"]
+    return known[1] if known is not None and known[0] == api.base else None
+
+
 def server_has(api, feature):
     """Whether the player's server is known to name `feature` at /api/capabilities. False until
     the answer, loaded when the profile opens, is in."""
-    known = local["capabilities"]
-    return known is not None and known[0] == api.base and feature in known[1]
+    return feature in (known_features(api) or ())
 
 
 def server_celebrates_goal(api):
@@ -933,11 +940,11 @@ def server_celebrates_goal(api):
     Only a server known to lack wins leaves the goal to the add-on. Until the answer is in,
     the server is trusted: it celebrates once the reviews arrive.
     """
-    known = local["capabilities"]
-    if known is None or known[0] != api.base:
+    features = known_features(api)
+    if features is None:
         load_capabilities(api)
         return True
-    return "wins" in known[1]
+    return "wins" in features
 
 
 def celebrate(summary):
