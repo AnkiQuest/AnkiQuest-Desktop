@@ -1,15 +1,15 @@
 """Load the whole add-on with Anki's real managers, collection, hooks and Qt window."""
-import ast
 from contextlib import ExitStack
 import importlib
 from pathlib import Path
-import re
 import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
+
+from anki_api_usage import addon_trees, members
 
 import anki.lang
 from anki.collection import Collection
@@ -42,28 +42,6 @@ def package(archive, *flags):
     command = ["cargo", "run", "--quiet", "--locked", "--manifest-path", str(PACKAGER), "--",
                "--ref", "refs/tags/addon-13", "--output", str(archive), *flags]
     subprocess.run(command, cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
-
-
-def members():
-    paths, hooks = set(), set()
-    for file in (ROOT / "addon").glob("*.py"):
-        for node in ast.walk(ast.parse(file.read_text("utf-8"))):
-            if isinstance(node, ast.Constant) and isinstance(node.value, str) and re.fullmatch(r"\w+_(did|will)_\w+", node.value):
-                hooks.add(node.value)
-            if not isinstance(node, ast.Attribute):
-                continue
-            parts, at = [], node
-            while isinstance(at, ast.Attribute):
-                parts.append(at.attr)
-                at = at.value
-            if isinstance(at, ast.Name):
-                parts.append(at.id)
-            parts.reverse()
-            if "mw" in parts:
-                paths.add(tuple(parts[parts.index("mw") + 1:]))
-            if parts and parts[0] == "gui_hooks":
-                hooks.add(parts[1])
-    return paths, hooks
 
 
 class RealAnki(unittest.TestCase):
@@ -263,7 +241,7 @@ class RealAnki(unittest.TestCase):
             self.assertEqual("AnkiQuest", metadata.human_name())
             module = importlib.import_module("ankiquest_smoke")
             try:
-                paths, hooks = members()
+                paths, hooks = members(addon_trees())
                 for name in hooks:
                     self.assertTrue(hasattr(aqt.gui_hooks, name), name)
                 for path in paths:
