@@ -2,7 +2,7 @@
 
 import time
 import json
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from enum import Enum, auto
 from http import HTTPStatus
@@ -55,6 +55,7 @@ local = {
     "restarted": None,
     "requests": {},
     "goal_request": None,
+    "goal_offer": None,
     "capabilities": None,
     "progress": None,
     "browser_buttons": set(),
@@ -80,10 +81,19 @@ def account(api):
 @dataclass
 class _Request:
     who: list
-    profile: dict
+    manager: object
+    profile: dict = field(init=False)
+
+    def __post_init__(self):
+        self.profile = self.manager.profile
+
+    def active(self, api):
+        # ProfileManager holds an ordinary Python reference. Workers only compare its
+        # identity. They never enter the Anki window or read the profile's contents.
+        return self.profile is not None and self.profile is self.manager.profile and self.who == account(api)
 
     def owns(self, api):
-        return self.profile is not None and self.who == account(api) and self.profile is mw.pm.profile
+        return self.manager is mw.pm and self.active(api)
 
 
 class _Job(Enum):
@@ -96,15 +106,21 @@ class _Job(Enum):
 
 def _begin_request(job, api):
     # Each slot belongs to one profile/account; old replies cannot release a new slot.
+    request = _Request(account(api), mw.pm)
     pending = local["requests"].get(job)
-    if mw.pm.profile is None or (pending is not None and pending.owns(api)):
+    if not request.owns(addon().client()) or (pending is not None and pending.owns(api)):
         return None
-    request = local["requests"][job] = _Request(account(api), mw.pm.profile)
+    local["requests"][job] = request
     return request
 
 
-def _owns_request(job, request):
-    return local["requests"].get(job) is request and request.owns(addon().client())
+def _run_request(job, request, api, work, done):
+    # Account changes and profile close clear the slot before a queued worker can send.
+    def run():
+        if local["requests"].get(job) is request and request.active(api):
+            return work()
+
+    mw.taskman.run_in_background(run, done)
 
 
 def _finish_request(job, request):
@@ -116,6 +132,13 @@ def _finish_request(job, request):
 
 def _clear_requests():
     local.update(requests={}, goal_request=None, restarted=None)
+    _close_goal_offer()
+
+
+def _close_goal_offer():
+    window, local["goal_offer"] = local["goal_offer"], None
+    if window is not None:
+        window.close()
 
 
 class _GoalMode(Enum):
@@ -300,9 +323,7 @@ def restart_plan(api, found, day):
             return
         remember_plan(answer)
 
-    mw.taskman.run_in_background(
-        lambda: goals.put(api, goals.BACKLOG, found.value, restart=True) if _owns_request(_Job.RESTART, request) else None, done,
-    )
+    _run_request(_Job.RESTART, request, api, lambda: goals.put(api, goals.BACKLOG, found.value, restart=True), done)
 
 
 def report_reached(api, status, day):
@@ -326,14 +347,14 @@ def report_reached(api, status, day):
                 return
         mw.pm.profile[REACHED_KEY] = {"account": owner(api), "day": day}
 
-    mw.taskman.run_in_background(lambda: goals.report_reached(api, day) if _owns_request(_Job.REPORT, request) else None, done)
+    _run_request(_Job.REPORT, request, api, lambda: goals.report_reached(api, day), done)
 
 
 def sync_goal(prompt=False):
     """Reads the server's goal, moves an older add-on's local goal there if none was chosen yet,
     and with `prompt` asks for a goal once per account while none is chosen."""
     api = addon().client()
-    if not api.configured:
+    if not api.configured or mw.pm.profile is None:
         return
     # An explicit setup joins a silent read for the same profile.
     mode = _GoalMode.OFFER_SETUP if prompt else _GoalMode.SILENT
@@ -342,13 +363,18 @@ def sync_goal(prompt=False):
         if mode is _GoalMode.OFFER_SETUP:
             pending.mode = mode
         return
-    request = _GoalRequest(account(api), mw.pm.profile, mode)
+    request = _GoalRequest(account(api), mw.pm, mode)
     local["goal_request"] = request
     legacy = goals.legacy_goal(addon().config())
 
+    def active():
+        return local["goal_request"] is request and request.active(api)
+
     def work():
+        if not active():
+            return None
         answer = goals.fetch(api)
-        if legacy and not answer.get("chosen"):
+        if legacy and not answer.get("chosen") and active():
             answer = goals.put(api, legacy["mode"], legacy.get("value"))
         return answer
 
@@ -356,12 +382,14 @@ def sync_goal(prompt=False):
         if local["goal_request"] is not request:
             return
         local["goal_request"] = None
+        if not request.owns(addon().client()):
+            return
         try:
             answer = future.result()
         except Exception as e:
             print("ankiquest goal:", e)
             return
-        if not request.owns(addon().client()):
+        if answer is None:
             return
         addon().drop_config(goals.LEGACY_KEYS)
         remember_plan(answer)
@@ -382,7 +410,7 @@ def setup_prompt(api, answer):
     if key in shown:
         return
     addon().save_config({SETUP_SHOWN: shown + [key]})
-    open_goal_dialog()
+    open_goal_dialog(_GoalMode.OFFER_SETUP)
 
 
 def collection_forecast():
@@ -395,7 +423,7 @@ def collection_forecast():
         return None
 
 
-def open_goal_dialog():
+def open_goal_dialog(mode=None):
     """The daily goal dialog, saved to the server."""
     api = addon().client()
     if not api.configured:
@@ -404,11 +432,18 @@ def open_goal_dialog():
     request = _begin_request(_Job.SAVE_GOAL, api)
     if request is None:
         return
-    answer = goal_ui.goal_dialog(mw, current_plan(server_day()), collection_forecast())
-    if answer is None or not _owns_request(_Job.SAVE_GOAL, request):
-        _finish_request(_Job.SAVE_GOAL, request)
-        return
-    mode, value = answer
+
+    _close_goal_offer()
+    window = None
+
+    def answered(answer):
+        if local["goal_offer"] is window:
+            local["goal_offer"] = None
+        if answer is None or local["requests"].get(_Job.SAVE_GOAL) is not request or not request.owns(addon().client()):
+            _finish_request(_Job.SAVE_GOAL, request)
+            return
+        chosen_mode, value = answer
+        _run_request(_Job.SAVE_GOAL, request, api, lambda: goals.put(api, chosen_mode, value), done)
 
     def done(future):
         if not _finish_request(_Job.SAVE_GOAL, request):
@@ -422,7 +457,12 @@ def open_goal_dialog():
         addon().redraw()
         addon().tooltip(tr("Daily goal saved."))
 
-    mw.taskman.run_in_background(lambda: goals.put(api, mode, value) if _owns_request(_Job.SAVE_GOAL, request) else None, done)
+    chosen, forecast = current_plan(server_day()), collection_forecast()
+    if mode is _GoalMode.OFFER_SETUP:
+        window = local["goal_offer"] = goal_ui.goal_offer(mw, chosen, forecast, answered)
+        window.show()
+    else:
+        answered(goal_ui.goal_dialog(mw, chosen, forecast))
 
 
 def goal_view(status):
@@ -760,7 +800,7 @@ def refresh_board(mode=_BoardFetch.AUTOMATIC):
         if mode is _BoardFetch.AUTOMATIC and time.monotonic() * 1000 < retry.at:
             return
         delay = min(retry.delay * 2, BOARD_RETRY_CAP_MS)
-    request = _BoardRequest(account(api), mw.pm.profile, board_data._chosen(mw.pm.profile, api))
+    request = _BoardRequest(account(api), mw.pm, board_data._chosen(mw.pm.profile, api))
     local["board_request"] = request
 
     def done(future):
@@ -884,7 +924,7 @@ def load_capabilities(api):
         local["capabilities"] = (api.base, features)
         move_to_main_address(api, address.main_address({"public_url": public_url}))
 
-    mw.taskman.run_in_background(lambda: api.server_info() if _owns_request(_Job.CAPABILITIES, request) else None, done)
+    _run_request(_Job.CAPABILITIES, request, api, api.server_info, done)
 
 
 def move_to_main_address(api, main):
@@ -912,12 +952,13 @@ def move_to_main_address(api, main):
         if shown:
             values[SETUP_SHOWN] = address.move_shown(shown, api.base, there.base)
         addon().save_config(values)
+        _clear_requests()
         local["capabilities"] = (there.base, local["capabilities"][1]) if local["capabilities"] else None
         local["board_account"] = None
         if addon().state.get("companion_account") == account(api):
             addon().state["companion_account"] = account(there)
 
-    mw.taskman.run_in_background(lambda: there.devices() if _owns_request(_Job.MOVE, request) else None, done)
+    _run_request(_Job.MOVE, request, api, there.devices, done)
 
 
 def known_features(api):
