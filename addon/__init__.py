@@ -473,13 +473,14 @@ def _request_upload(request, *, attempts=0):
     initial_sync = "through" not in saved
 
     # The one resend of the history with the button (ease_resend) is checked on the uploads that
-    # already reach back (profile open, resync, history, first sync), not after each answer.
+    # already reach back (profile open, resync, history, first sync), not after each answer, unless
+    # it waits for the server's features.
     resend = ease_resend.load(saved)
-    resend_due = resend is ease_resend.Resend.PENDING and (
-        initial_sync or request.mode >= UploadMode.PROFILE_OPEN
-    )
+    reaches_back = initial_sync or request.mode >= UploadMode.PROFILE_OPEN
+    resend_due = ease_resend.due(resend, ease_resend.Reach.BACK if reaches_back else ease_resend.Reach.NEW)
+    resending = ease_resend.start(resend)
     if resend_due:
-        ease_resend.save(saved, ease_resend.start(resend))
+        ease_resend.save(saved, resending)
     rollover = int(col.get_config("rollover", 4))
     now_ms = int(time.time() * 1000)
     day = study_day(now_ms, offset_west_min(), rollover)
@@ -566,8 +567,14 @@ def _request_upload(request, *, attempts=0):
 
     def resend_rows(start):
         # An older server drops the button, so the resend waits until it names the feature.
+        # Reads the features cached at profile open; makes no request. On a miss it starts that
+        # load on the main thread, and UNKNOWN has the next upload check again.
         check_target()
-        if ease_resend.FEATURE not in api.server_info()[0]:
+        features = home.known_features(api)
+        if features is None:
+            mw.taskman.run_on_main(lambda: home.load_capabilities(api))
+            return ease_resend.Check.UNKNOWN
+        if ease_resend.FEATURE not in features:
             return ease_resend.Check.UNSUPPORTED
 
         # An upload from the first review already sent everything with the button.
@@ -591,7 +598,7 @@ def _request_upload(request, *, attempts=0):
             result = future.result()
         except Exception as error:
             if resend_due:
-                ease_resend.save(saved, ease_resend.fail(ease_resend.Resend.SENDING))
+                ease_resend.save(saved, ease_resend.fail(resending))
             _upload_failed(upload, error)
             return
         try:
@@ -604,7 +611,7 @@ def _request_upload(request, *, attempts=0):
         # Advance the mark only after the whole upload was accepted.
         through, present, profile, sent, conquest_decks, check = result
         if resend_due:
-            ease_resend.save(saved, ease_resend.finish(ease_resend.Resend.SENDING, check))
+            ease_resend.save(saved, ease_resend.finish(resending, check))
         uploaded_at = int(time.time() * 1000)
         saved["through"], saved["recent"] = through, present
         saved["last_upload"] = uploaded_at
@@ -818,6 +825,7 @@ def failed(template, error):
 def redraw():
     home._refresh_toolbar()
     if mw.state == "deckBrowser":
+        home.update_today_visit()
         mw.deckBrowser.refresh()
 
 
