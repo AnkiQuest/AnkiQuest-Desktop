@@ -6,7 +6,6 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from enum import Enum, auto
 from http import HTTPStatus
-from html import escape
 
 from aqt import gui_hooks, mw
 
@@ -57,7 +56,6 @@ local = {
     "goal_request": None,
     "capabilities": None,
     "progress": None,
-    "browser_buttons": set(),
     "board_window": None,
     "friends_window": None,
     "pictures": None,
@@ -675,65 +673,6 @@ def _weekly_recap():
     return max(entries, key=lambda entry: entry["created_at"], default=None)
 
 
-def _toolbar_values():
-    if mw.col is None or not addon().client().configured:
-        return "AnkiQuest", tr("Sign in to AnkiQuest")
-    profile = _profile_for_display(addon().state["profile"]) or {}
-    status = profile.get("_day_status", "unknown")
-    # An unverified day counts too; the Today panel says its time is not known.
-    label = tr({"met": "Secured", day_verdict.UNVERIFIED: "Secured", "syncing": "Syncing", "protected": "Protected",
-                "pending": "Not yet"}.get(status, "Streak unknown"))
-    streak = profile.get("streak")
-    return "AnkiQuest · " + ("%d · " % streak if streak is not None else "") + label, tr("Open Today")
-
-
-def _open_today():
-    if not addon().client().configured:
-        addon().open_account()
-    elif mw.col is not None:
-        mw.moveToState("deckBrowser")
-        for name in ("show", "raise_", "activateWindow"):
-            action = getattr(mw, name, None)
-            if action is not None:
-                action()
-
-
-def _toolbar_links(links, toolbar):
-    label, tip = _toolbar_values()
-    links.append(toolbar.create_link("ankiquest-today", escape(label, quote=True), _open_today,
-                                     tip=escape(tip, quote=True), id="ankiquest-today"))
-
-
-def _refresh_toolbar(toolbar=None):
-    toolbar = toolbar or getattr(mw, "toolbar", None)
-    if toolbar is None and not local["browser_buttons"]:
-        return
-    label, tip = _toolbar_values()
-    for button in local["browser_buttons"]:
-        button.setText(label)
-        button.setToolTip(tip)
-    if toolbar is None:
-        return
-    toolbar.web.eval("(function(){var aq=document.getElementById('ankiquest-today');if(aq){aq.textContent=%s;aq.title=%s;aq.setAttribute('aria-label',%s);}})();" % (
-        json.dumps(label), json.dumps(tip), json.dumps(label),
-    ))
-
-
-def _browser_entry(browser):
-    from aqt.qt import QToolButton, Qt
-
-    grid = getattr(browser.form, "gridLayout", None)
-    if grid is None:
-        return
-    button = QToolButton(browser)
-    button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
-    button.clicked.connect(_open_today)
-    local["browser_buttons"].add(button)
-    button.destroyed.connect(lambda: local["browser_buttons"].discard(button))
-    grid.addWidget(button, 0, grid.columnCount())
-    _refresh_toolbar()
-
-
 def on_deck_browser(deck_browser, content):
     """Marks decks done today, learning later today, or ready now."""
     if not addon().config().get("deck_status", True) or mw.col is None:
@@ -832,7 +771,6 @@ def remaining_cards():
 
 
 def on_state_change(new_state, old_state):
-    _refresh_toolbar()
     if new_state == "review" and old_state != "review":
         api = addon().client()
         local["session"] = {"account": account(api), "started": now_ms(), "deck": deck_moments._capture(mw.col)} if api.configured else None
@@ -1109,11 +1047,8 @@ def install(module):
     gui_hooks.state_did_change.append(on_state_change)
     gui_hooks.profile_did_open.append(on_profile_open)
     gui_hooks.sync_did_finish.append(refresh_board)
-    gui_hooks.top_toolbar_did_init_links.append(_toolbar_links)
-    gui_hooks.top_toolbar_did_redraw.append(_refresh_toolbar)
     gui_hooks.profile_will_close.append(_close_progress)
     gui_hooks.profile_will_close.append(_close_today_visit)
     gui_hooks.profile_will_close.append(_clear_boards)
     gui_hooks.profile_will_close.append(_close_friends)
     gui_hooks.profile_will_close.append(_clear_requests)
-    gui_hooks.browser_will_show.append(_browser_entry)

@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 
 from anki_api_usage import addon_trees, members
 
@@ -181,6 +182,20 @@ class RealAnki(unittest.TestCase):
                 self.assertIs(module.updates.UpdateSource.GITHUB, module.updates.SOURCE)
                 # Ten destinations, a separator, then Rate AnkiQuest, AnkiQuest changelog and Report a bug.
                 self.assertEqual(14, len(module._tools.actions()))
+                today = next(action for action in module._tools.actions() if action.text() == "Today")
+                api = Mock(configured=False, base="https://example.test", user="sam")
+                with patch.object(module, "client", return_value=api), patch.object(module, "open_account") as sign_in, \
+                        patch.object(mw, "moveToState") as move, patch.object(module.web, "open_page") as website:
+                    today.trigger()
+                    sign_in.assert_called_once_with()
+                    move.assert_not_called()
+                    api.configured = True
+                    today.trigger()
+                    move.assert_called_once_with("deckBrowser")
+                    sign_in.assert_called_once_with()
+                    website.assert_not_called()
+                    next(action for action in module._tools.actions() if action.text() == "Website").trigger()
+                    website.assert_called_once_with(mw, api, "/#sam", module.openLink, module.tooltip)
                 # The countdown search is one Anki accepts, escapes included.
                 for deck in ("Default", 'Math "Calc" 1_2*\\b'):
                     mw.col.find_cards(module.countdowns.search(deck, 3))
