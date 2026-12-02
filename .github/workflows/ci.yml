@@ -47,88 +47,99 @@ jobs:
             .github/ISSUE_TEMPLATE/**
             .github/pull_request_template.md
 
-  desktop:
-    name: Desktop (Anki ${{ matrix.anki }})
+  desktop-compat:
+    name: Desktop (Anki 24.11)
     needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - anki: '24.11'
-            python: '3.9'
-          - anki: '26.9.4'
-            python: '3.12'
     env:
+      PYTHONTZPATH: ""
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Check add-on syntax and host APIs against the 24.11 release sources
+        run: python -m unittest discover -s tests -p anki_24_11_api.py -v
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: tools/package-addon
+      - name: Stage the fixtures, companion pictures and rules for the add-on tests
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- server-data
+          cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- art
+          cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- rules
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.9'
+      - name: Install the time zone data used by the heatmap tests
+        run: python -m pip install -r tests/requirements-timezone.txt
+      - name: Test add-on behaviour on Python 3.9 without Anki or Qt
+        run: python tests/without_anki.py -v
+
+  desktop:
+    name: Desktop (Anki 26.9.4)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    env:
+      PYTHONTZPATH: ""
       QT_QPA_PLATFORM: offscreen
       PYTHONIOENCODING: utf-8
       # The packager keeps the pinned Art release's assets here (docs/desktop.md).
       ANKIQUEST_ART_CACHE: ${{ github.workspace }}/../ankiquest-art
     steps:
-      # The matrix names are required checks, and a skipped matrix job
-      # reports under its unexpanded name, so the job runs and skips its
-      # steps when only documentation changed.
-      - name: Skip, only documentation changed
-        if: needs.changes.outputs.code != 'true'
-        run: echo "Only documentation changed; the add-on checks are skipped."
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.changes.outputs.code == 'true'
         with:
           persist-credentials: false
       # The real-Anki smoke installs archives from the Rust packager.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: needs.changes.outputs.code == 'true'
         with:
           workspaces: tools/package-addon
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        if: needs.changes.outputs.code == 'true'
         with:
-          python-version: ${{ matrix.python }}
+          python-version: '3.12'
           cache: pip
-          cache-dependency-path: tests/requirements-anki-${{ matrix.anki }}.txt
+          cache-dependency-path: |
+            tests/requirements-anki-26.9.4.txt
+            tests/requirements-timezone.txt
       - name: Install Anki and Qt
-        if: needs.changes.outputs.code == 'true'
-        env:
-          ANKI_VERSION: ${{ matrix.anki }}
         run: |
           bash .github/scripts/ubuntu-archive.sh
           sudo apt-get install -y -qq libegl1 libgl1 libxkbcommon0 libfontconfig1 libnss3 libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxkbfile1 libasound2t64
-          python -m pip install -r "tests/requirements-anki-$ANKI_VERSION.txt"
+          python -m pip install -r tests/requirements-anki-26.9.4.txt
       - name: Build the add-on packager
-        if: needs.changes.outputs.code == 'true'
         run: cargo build --locked --manifest-path tools/package-addon/Cargo.toml
       # The tests read AnkiQuest-Server master's shared fixtures and API
       # examples (docs/desktop.md, Server data).
       - name: Fetch the server's fixtures and examples
-        if: needs.changes.outputs.code == 'true'
         run: cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- server-data
       # The tests read the companion pictures of the pinned AnkiQuest-Art release,
       # downloaded once per pin: the packager checks each asset's SHA-256
       # against the pin before use, so a cached file can't change a picture.
       - name: Restore the Art release download
-        if: needs.changes.outputs.code == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.ANKIQUEST_ART_CACHE }}
           key: ankiquest-art-${{ hashFiles('ankiquest-art.json') }}
       - name: Fetch the companion pictures
-        if: needs.changes.outputs.code == 'true'
         run: cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- art
       # The heatmap and its tests run the shared rules' module from the
       # newest AnkiQuest-Server rules release. Later packaging in this job
       # (the real-Anki smoke) takes the same release.
       - name: Fetch the rules module
-        if: needs.changes.outputs.code == 'true'
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- rules
           echo "ANKIQUEST_RULES_TAG=$(jq -r .tag addon/rules/release.json)" >> "$GITHUB_ENV"
       - name: Lint the add-on
-        if: needs.changes.outputs.code == 'true'
         run: python -m pyflakes addon
       - name: Test the add-on and its real Anki APIs
-        if: needs.changes.outputs.code == 'true'
         run: python -m unittest discover -s tests -v
 
   # The screenshots are not committed. screenshot_store.yml stores each
@@ -156,6 +167,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Renderer updates need the exact master tree behind the stored pictures.
+          fetch-depth: 0
       - name: Find the base commit's screenshot baseline
         id: baseline
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -171,11 +184,35 @@ jobs:
           run-id: ${{ steps.baseline.outputs.run-id }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/baseline
+      - name: Compare the screenshot renderer pins
+        id: renderer
+        env:
+          BASE: ${{ steps.baseline.outputs.base }}
+          SOURCE: ${{ steps.baseline.outputs.source }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # A push compares with its own drawing. Older committed pictures predate the store workflow.
+          if [[ "$BASE" == "$(git rev-parse HEAD)" || "$SOURCE" == tree ]]; then exit 0; fi
+          pins() {
+            local requirements
+            requirements=$(git show "$1:.github/workflows/screenshot_store.yml" |
+              awk '$1 == "python" && $2 == "-m" && $3 == "pip" && $4 == "install" && $5 == "-r" {print $6}')
+            [[ -n "$requirements" && "$requirements" != *$'\n'* ]] || { echo "Unknown renderer requirements at $1" >&2; return 1; }
+            git show "$1:$requirements" |
+              awk '{sub(/#.*/, ""); gsub(/[[:space:]]/, ""); print tolower($0)}' |
+              grep -E '^(aqt\[qt\]|anki|pyqt6([-_.][[:alnum:]_.-]+)?)==' | LC_ALL=C sort -u
+          }
+          before=$(pins "$BASE")
+          after=$(pins HEAD)
+          if [[ "$before" != "$after" ]]; then echo 'changed=true' >> "$GITHUB_OUTPUT"; fi
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: tests/requirements-anki-26.9.4.txt
+          cache-dependency-path: |
+            tests/requirements-anki-26.9.4.txt
+            tests/requirements-timezone.txt
       - name: Install Anki and Qt
         run: |
           bash .github/scripts/ubuntu-archive.sh
@@ -192,13 +229,55 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- rules
+      - name: Redraw the base with the installed renderer
+        if: steps.renderer.outputs.changed == 'true'
+        env:
+          BASE: ${{ steps.baseline.outputs.base }}
+          ANKIQUEST_SCREENSHOTS_DIR: ${{ runner.temp }}/redrawn-baseline
+          GITHUB_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          source="$RUNNER_TEMP/screenshot-base"
+          git worktree add --detach "$source" "$BASE"
+          cd "$source"
+          test "$(git rev-parse HEAD)" = "$BASE"
+          CARGO_TARGET_DIR="$RUNNER_TEMP/base-target" cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- art
+          if [[ -f tools/package-addon/src/rules.rs ]]; then
+            CARGO_TARGET_DIR="$RUNNER_TEMP/base-target" cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- rules
+          fi
+          python tests/draw_screenshots.py -v
+
+          # Only the renderer changed between these two drawings of the base. Keep both for review.
+          stored="$RUNNER_TEMP/baseline"
+          diff -u <(cd "$stored" && printf '%s\n' desktop-*.png) <(cd "$ANKIQUEST_SCREENSHOTS_DIR" && printf '%s\n' desktop-*.png)
+          echo "Redrew the screenshot baseline of $BASE. PNG files changed by the renderer:" >> "$GITHUB_STEP_SUMMARY"
+          for file in "$stored"/desktop-*.png; do
+            test -f "$file"
+            if ! cmp -s "$file" "$ANKIQUEST_SCREENSHOTS_DIR/${file##*/}"; then
+              printf -- '- %s\n' "${file##*/}" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
       - name: Compare the screenshots with the baseline
         env:
-          ANKIQUEST_SCREENSHOTS_BASELINE: ${{ runner.temp }}/baseline
+          ANKIQUEST_SCREENSHOTS_BASELINE: ${{ runner.temp }}/${{ steps.renderer.outputs.changed == 'true' && 'redrawn-baseline' || 'baseline' }}
           BASE: ${{ steps.baseline.outputs.base }}
+        shell: bash
         run: |
           echo "Comparing with the screenshot baseline of $BASE" >> "$GITHUB_STEP_SUMMARY"
           python tests/draw_screenshots.py -v
+          # The drawing tests check each current screen. Also catch a removed screen.
+          diff -u <(cd "$ANKIQUEST_SCREENSHOTS_BASELINE" && printf '%s\n' desktop-*.png) <(cd build/screenshots && printf '%s\n' desktop-*.png)
+      - name: Keep both renderer baselines
+        if: always() && steps.renderer.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screenshot-renderer-baselines
+          path: |
+            ${{ runner.temp }}/baseline/
+            ${{ runner.temp }}/redrawn-baseline/
+          retention-days: 30
+          if-no-files-found: error
       # This commit's drawings: the banner job draws from them, and after a
       # failure they are the new screens to review.
       - name: Keep the screenshots
