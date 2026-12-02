@@ -11,6 +11,10 @@ from unittest.mock import Mock, patch
 ADDON = Path(__file__).resolve().parents[1] / "addon"
 
 
+def addon_files():
+    return sorted(ADDON.rglob("*.py"))
+
+
 def load_module(name, file, package=False):
     """addon/`file` as module `name`. As a package (for __init__.py), its relative imports load from addon/."""
     spec = importlib.util.spec_from_file_location(
