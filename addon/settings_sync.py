@@ -34,8 +34,9 @@ NEEDS = {"countdowns": countdowns.FEATURE}
 
 
 # Synced settings that belong to the account, not the computer: countdowns name the player's
-# own exams and decks. Each account's values are put away when another account signs in.
-PRIVATE = ("countdowns",)
+# own exams and decks, and the optimize reminder's snooze or dismissal holds when the player
+# last optimized. Each account's values are put away when another account signs in.
+PRIVATE = ("countdowns", "optimize_reminder")
 
 # Server address -> username -> private key -> {"value", "changed_at"}.
 ACCOUNTS_KEY = "synced_private_accounts"
