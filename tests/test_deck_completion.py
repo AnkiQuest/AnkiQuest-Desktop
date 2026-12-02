@@ -625,6 +625,55 @@ class RefreshTests(unittest.TestCase):
         sent = self.api.upload.call_args.args[0]
         self.assertEqual([row], [r["id"] for r in sent if "offset_west_min" in r])
 
+    def test_an_offset_found_after_its_review_was_uploaded_is_sent_once(self):
+        # The lookup fails, so the upload sends the review without its offset and moves past it.
+        self.use_revlog()
+        read = self.mw.col.db.scalar.side_effect
+        self.mw.col.db.scalar.side_effect = OSError("locked")
+        with patch.object(self.addon.review_offsets, "offset_at", return_value=-60), patch("builtins.print"):
+            row = self.answer()
+            self.run_queued()
+        self.assertEqual([None], [r.get("offset_west_min") for r in self.api.upload.call_args.args[0]])
+        self.assertEqual(row, self.addon._upload_prefs(self.api)["through"])
+
+        # The lookup works again after the undo window: the next upload resends that review once.
+        self.mw.col.db.scalar.side_effect = read
+        self.now += self.addon.UNDO_WINDOW_MS + 1_000
+        self.addon.refresh(False)
+        self.run_queued()
+        sent = self.api.upload.call_args.args[0]
+        self.assertEqual([(row, -60)], [(r["id"], r.get("offset_west_min")) for r in sent])
+        self.assertEqual(row, self.addon._upload_prefs(self.api)["through"])
+        self.addon.refresh(False)
+        self.run_queued()
+        self.assertEqual([], self.api.upload.call_args.args[0])
+        self.assertEqual({}, self.journal())
+        self.assertEqual([], self.addon.review_offsets.pending(self.mw.pm.profile))
+
+    def test_an_offset_found_while_an_upload_runs_is_kept(self):
+        # The upload's own lookup fails; the answer's lookup finds the row before the upload ends.
+        self.use_revlog()
+        read = self.mw.col.db.scalar.side_effect
+        self.mw.col.db.scalar.side_effect = [OSError("locked")]
+        with patch.object(self.addon.review_offsets, "offset_at", return_value=-60):
+            row = self.answer()
+        (lookup, settled), (upload, uploaded) = self.queued
+        self.queued.clear()
+        result = Future()
+        with patch("builtins.print"):
+            result.set_result(upload())
+        self.mw.col.db.scalar.side_effect = read
+        self.run_task(lookup, settled)
+        uploaded(result)
+        self.assertEqual([None], [r.get("offset_west_min") for r in self.api.upload.call_args.args[0]])
+
+        # The next upload sends the offset the answer's lookup found.
+        self.addon.refresh(False)
+        self.run_queued()
+        sent = self.api.upload.call_args.args[0]
+        self.assertEqual([(row, -60)], [(r["id"], r.get("offset_west_min")) for r in sent])
+        self.assertEqual({}, self.journal())
+
 
 if __name__ == "__main__":
     unittest.main()

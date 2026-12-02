@@ -49,7 +49,7 @@ class ReviewOffsetTests(unittest.TestCase):
         offsets.answered(profile, 9, NOW / 1000 - 1, NOW)
         found = offsets.find(offsets.pending(profile), SimpleNamespace(scalar=lambda *_args: NOW))
         offsets.settle(profile, found)
-        offsets.prune(profile, NOW, NOW)
+        offsets.prune(profile, {NOW}, NOW)
         offsets.settle(profile, found)
         self.assertEqual({}, offsets.journal(profile))
 
@@ -78,11 +78,17 @@ class ReviewOffsetTests(unittest.TestCase):
 
     def test_uploaded_and_stale_entries_are_pruned(self):
         profile = {offsets.JOURNAL_KEY: {NOW - 40 * DAY: 0, NOW - 2_000: -60, NOW - 1_000: -60, NOW + 1: -60}}
-        offsets.prune(profile, NOW - 1_000, NOW)
+        offsets.prune(profile, {NOW - 2_000, NOW - 1_000}, NOW)
         self.assertEqual(profile[offsets.JOURNAL_KEY], {NOW + 1: -60})
         empty = {}
-        offsets.prune(empty, NOW, NOW)
+        offsets.prune(empty, {NOW}, NOW)
         self.assertEqual(empty, {}, "a profile without a journal gets none")
+
+    def test_an_entry_the_upload_did_not_cover_is_kept(self):
+        # Found during the upload, for a row older than the newest one it sent.
+        profile = {offsets.JOURNAL_KEY: {NOW - 2_000: -60, NOW - 1_000: 180}}
+        offsets.prune(profile, {NOW - 1_000}, NOW)
+        self.assertEqual({NOW - 2_000: -60}, offsets.journal(profile))
 
     def test_a_malformed_journal_reads_as_empty_or_partial(self):
         self.assertEqual(offsets.journal({offsets.JOURNAL_KEY: ["nope"]}), {})

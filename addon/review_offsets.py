@@ -13,7 +13,9 @@ looked up on a background thread (`find`) and entered in the journal on the main
 (`settle`); until then the answer stays noted, so closing Anki in between loses nothing.
 
 The journal lives in the Anki profile (not the collection, so it never syncs), and an
-entry is dropped once its review has been uploaded, or after KEEP_MS in any case."""
+entry is dropped once an upload has sent its review, or after KEEP_MS in any case. An
+offset found after its review went up without one (the lookup failed, or ran during that
+upload) goes up with that review on the next upload."""
 
 from datetime import datetime
 from typing import NamedTuple
@@ -127,11 +129,12 @@ def stamp(reviews, entries):
     return reviews
 
 
-def prune(profile, uploaded_through, now_ms):
-    """Drops the entries of reviews uploaded through `uploaded_through`, and any older than KEEP_MS."""
+def prune(profile, covered, now_ms):
+    """Drops the entries an upload `covered` (sent, or without a row to send), and any older
+    than KEEP_MS. An entry found during that upload stays for the next one."""
     if profile is None:
         return
     entries = journal(profile)
-    kept = {k: v for k, v in entries.items() if k > uploaded_through and k > now_ms - KEEP_MS}
+    kept = {k: v for k, v in entries.items() if k not in covered and k > now_ms - KEEP_MS}
     if kept or JOURNAL_KEY in profile:
         profile[JOURNAL_KEY] = kept
