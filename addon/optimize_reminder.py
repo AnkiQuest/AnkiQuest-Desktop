@@ -28,6 +28,8 @@ DEFAULT = {"kind": "on"}
 # The collection config key Optimize All Presets sets to the day it ran; 0 or missing is never.
 LAST_OPTIMIZE_KEY = "lastFsrsOptimize"
 DAY_SECONDS = 86_400
+# Anki's Default deck, which always exists and is regular.
+DEFAULT_DECK = 1
 # Times fit the 64-bit integers the rule uses.
 MAX_MS = 2**63 - 1
 SECOND_MS = 1_000
@@ -241,8 +243,21 @@ def inputs(col, now):
         last_optimized_ms=last,
         reviews_since=reviews_since(col.db, last),
         presets=[scheduler(fsrs, config) for config in col.decks.all_config()],
-        deck=col.decks.get_current_id(),
+        deck=options_deck(col),
     )
+
+
+def options_deck(col):
+    """The deck whose options open for Optimize All Presets: the current deck, or, when it is
+    filtered, the first regular deck in the deck list, since a filtered deck has no presets. The
+    player's selection stays as it is."""
+    current = col.decks.get_current_id()
+    if not col.decks.is_filtered(current):
+        return current
+    regular = col.decks.all_names_and_ids(skip_empty_default=True, include_filtered=False)
+    if not regular:
+        return DEFAULT_DECK
+    return regular[0].id
 
 
 def decode(stored):

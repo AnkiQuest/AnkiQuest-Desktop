@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+from types import SimpleNamespace
 import unittest
 from pathlib import Path
 
@@ -176,6 +177,26 @@ class Wording(unittest.TestCase):
                     self.assertIn(text, table)
 
 
+class Decks:
+    """The deck manager as the inputs read it: presets, the current deck and the deck list."""
+
+    def __init__(self, presets, current, filtered, regular):
+        self.presets, self.current, self.filtered, self.regular = presets, current, filtered, regular
+
+    def all_config(self):
+        return self.presets
+
+    def get_current_id(self):
+        return self.current
+
+    def is_filtered(self, did):
+        return did in self.filtered
+
+    def all_names_and_ids(self, skip_empty_default=False, include_filtered=True):
+        assert skip_empty_default and not include_filtered
+        return [SimpleNamespace(id=did, name=str(did)) for did in self.regular]
+
+
 class Collection:
     """The parts of an open collection the inputs read."""
 
@@ -183,7 +204,7 @@ class Collection:
         self._config = config
         self.sched = type("Sched", (), {"today": 500, "day_cutoff": 1794974400})()
         self.db = revlog
-        self.decks = type("Decks", (), {"all_config": lambda _: presets, "get_current_id": lambda _: 7})()
+        self.decks = Decks(presets, current=7, filtered=(), regular=[7])
 
     def get_config(self, key, default=None):
         return self._config.get(key, default)
@@ -204,6 +225,23 @@ class Inputs(unittest.TestCase):
                 found = rule.inputs(Collection(config, presets, revlog), 9)
                 self.assertEqual((None, 2, [rule.Scheduler.SM2] * 2), (found.last_optimized_ms, found.reviews_since, found.presets))
         revlog.close()
+
+
+class OptionsDeck(unittest.TestCase):
+    """The deck whose options open: filtered decks have no presets."""
+
+    def test_a_regular_current_deck_is_kept(self):
+        col = SimpleNamespace(decks=Decks([], current=7, filtered=(), regular=[3, 7]))
+        self.assertEqual(7, rule.options_deck(col))
+
+    def test_a_filtered_current_deck_uses_the_first_regular_deck(self):
+        col = SimpleNamespace(decks=Decks([], current=9, filtered=(9,), regular=[3, 7]))
+        self.assertEqual(3, rule.options_deck(col))
+        self.assertEqual(9, col.decks.get_current_id())
+
+    def test_without_another_regular_deck_it_uses_default(self):
+        col = SimpleNamespace(decks=Decks([], current=9, filtered=(9,), regular=[]))
+        self.assertEqual(rule.DEFAULT_DECK, rule.options_deck(col))
 
 
 if __name__ == "__main__":

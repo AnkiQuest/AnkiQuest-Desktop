@@ -7,7 +7,9 @@ import re
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock, patch
 
 import anki.lang
 from anki.collection import Collection
@@ -124,6 +126,36 @@ class RealAnki(unittest.TestCase):
                 col.set_config("lastFsrsOptimize", col.sched.today - 1)
                 found = rule.inputs(col, 5)
                 self.assertEqual(((col.sched.day_cutoff - 86400) * 1000, 1), (found.last_optimized_ms, found.reviews_since))
+            finally:
+                col.close()
+
+    def test_optimize_reminder_opens_a_regular_decks_options_from_a_filtered_deck(self):
+        # Anki opens a filtered deck's options in FilteredDeckConfigDialog, which has no presets
+        # and no Optimize All Presets. Runs Anki's own routing; only the windows are recorded.
+        from aqt import deckoptions
+        from addon_loader import load_in_package
+        ui = load_in_package("aq_optimize_filtered", "optimize_reminder_ui")
+        rule = ui.rule
+        with tempfile.TemporaryDirectory(prefix="ankiquest-optimize-") as folder:
+            col = Collection(str(Path(folder) / "collection.anki2"))
+            try:
+                spanish = col.decks.id("Spanish")
+                col.decks.id("Zoology")
+                filtered = col.decks.new_filtered("Filtered Deck 1")
+                col.decks.select(filtered)
+                opened = []
+                remind = rule.Remind(rule.Since.NEVER, rule.Wording.FSRS)
+                with ExitStack() as stack:
+                    stack.enter_context(patch.object(aqt, "mw", SimpleNamespace(col=col, app=app), create=True))
+                    stack.enter_context(patch.object(deckoptions, "DeckOptionsDialog", lambda _, deck: opened.append(("DeckOptionsDialog", deck["id"]))))
+                    stack.enter_context(patch.object(aqt.dialogs, "open", lambda name, *_, **kwargs: opened.append((name, kwargs.get("deck_id")))))
+                    stack.enter_context(patch.object(ui, "ask", return_value=ui.Choice.OPEN))
+                    stack.enter_context(patch.object(rule, "verdict", return_value=remind))
+                    ui.offer(SimpleNamespace(col=col), {}, Mock())
+
+                # The first regular deck in the deck list; the player's selection stays.
+                self.assertEqual([("DeckOptionsDialog", spanish)], opened)
+                self.assertEqual(filtered, col.decks.get_current_id())
             finally:
                 col.close()
 
