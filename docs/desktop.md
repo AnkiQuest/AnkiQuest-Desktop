@@ -6,7 +6,7 @@ Anki release. [Anki release notes](https://github.com/ankitects/anki/releases/la
 
 ## Run the checks
 
-Run the add-on and screenshot tests with Anki 26.09.4 and Python 3.12.
+Run the add-on and screenshot tests with Anki 26.9.4 and Python 3.12.
 The pinned `aqt[qt]` extra supplies its matching Qt, WebEngine and SIP.
 
 CI compares each screenshot with the stored drawing of its exact base commit.
@@ -19,12 +19,14 @@ python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install -r tests/requirements-anki-26.9.4.txt
 python -m pyflakes addon
-QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -v
+PYTHONTZPATH="" QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -v
 cargo run --manifest-path tools/package-addon/Cargo.toml -- --output ankiquest.ankiaddon
 ```
 
 On Windows, activate `.venv\Scripts\Activate.ps1` and set
-`$env:QT_QPA_PLATFORM = "offscreen"` before running the tests.
+`$env:QT_QPA_PLATFORM = "offscreen"` before running the tests. Both CI jobs
+set `PYTHONTZPATH` to an empty string so Python uses the pinned time zone
+data for the rollover and daylight saving tests.
 
 **Desktop (Anki 24.11)** reads the official 24.11 release files on a current
 Python interpreter. It verifies the hashes of the Anki and Qt wheels, then
@@ -32,14 +34,16 @@ reads the Python source and Qt declarations as data. It checks add-on syntax
 against Python 3.9's grammar, host imports, hook names, main-window services
 and the timer and collection signatures used in the smoke test. It also
 runs the add-on tests that use stand-ins on Python 3.9, with the shared
-server fixtures and companion pictures. CI does not run Anki 24.11 itself.
+server fixtures and companion pictures. This includes importing every add-on
+module with stand-ins for Anki and Qt. CI does not run Anki 24.11 itself.
 The current Anki release covers real host behaviour and rendering.
 
 ```sh
 python -m unittest discover -s tests -p anki_24_11_api.py -v
 cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- server-data
 cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- art
-python3.9 tests/without_anki.py -v
+python3.9 -m pip install -r tests/requirements-timezone.txt
+PYTHONTZPATH="" python3.9 tests/without_anki.py -v
 ```
 
 For an offline run, set `ANKIQUEST_24_11_WHEELS` to a directory containing
@@ -73,8 +77,7 @@ artifact. PR and release builds use the same packager, `tools/package-addon`;
 `meta.json`, caches, tests and hidden files, and include `version.json`,
 `build.json` and a manifest `human_version`. The latter is verified through Anki's installed
 metadata, and Settings shows the same version. A source checkout says
-**Local copy**. Stable releases still require an owner-created `addon-N` tag;
-a PR artifact does not publish a stable release.
+**Local copy**. For a stable release, hill or Aldana creates the `addon-N` tag.
 
 When Anki releases a new version, update the current requirements, runtime job
 and both screenshot jobs together. Verify the release's own Qt extra, the
@@ -145,7 +148,7 @@ the pinned AnkiQuest-Art release's `poses.json` (copied beside the code by
 ## API audit
 
 The original audit exercised both installed releases. CI now runs the smoke
-test on 26.09.4 and checks the 24.11 source declarations.
+test on 26.9.4 and checks the 24.11 source declarations.
 
 | API | Finding |
 | --- | --- |
@@ -191,7 +194,7 @@ survive the installation-directory change. Keep a collection backup.
 See the [listing update procedure](ankiweb-listing.md#updating-the-listing).
 
 References: [Anki add-on sharing](https://docs.ankiweb.net/addons/sharing.html),
-[Anki 26.09.4](https://github.com/ankitects/anki/releases/tag/26.09.4),
+[Anki 26.9.4](https://github.com/ankitects/anki/releases/tag/26.09.4),
 [aqt package metadata](https://pypi.org/project/aqt/26.9.4/).
 
 ## Language and shared wording

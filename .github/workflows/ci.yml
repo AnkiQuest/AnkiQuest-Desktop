@@ -50,98 +50,84 @@ jobs:
   desktop-compat:
     name: Desktop (Anki 24.11)
     needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
+    env:
+      PYTHONTZPATH: ""
     steps:
-      - name: Skip, only documentation changed
-        if: needs.changes.outputs.code != 'true'
-        run: echo "Only documentation changed."
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.changes.outputs.code == 'true'
         with:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        if: needs.changes.outputs.code == 'true'
         with:
           python-version: '3.12'
       - name: Check add-on syntax and host APIs against the 24.11 release sources
-        if: needs.changes.outputs.code == 'true'
         run: python -m unittest discover -s tests -p anki_24_11_api.py -v
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: needs.changes.outputs.code == 'true'
         with:
           workspaces: tools/package-addon
       - name: Stage the fixtures and companion pictures for the add-on tests
-        if: needs.changes.outputs.code == 'true'
         run: |
           cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- server-data
           cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- art
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        if: needs.changes.outputs.code == 'true'
         with:
           python-version: '3.9'
+      - name: Install the time zone data used by the heatmap tests
+        run: python -m pip install -r tests/requirements-timezone.txt
       - name: Test add-on behaviour on Python 3.9 without Anki or Qt
-        if: needs.changes.outputs.code == 'true'
         run: python tests/without_anki.py -v
 
   desktop:
     name: Desktop (Anki 26.9.4)
     needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     env:
+      PYTHONTZPATH: ""
       QT_QPA_PLATFORM: offscreen
       PYTHONIOENCODING: utf-8
       # The packager keeps the pinned Art release's assets here (docs/desktop.md).
       ANKIQUEST_ART_CACHE: ${{ github.workspace }}/../ankiquest-art
     steps:
-      - name: Skip, only documentation changed
-        if: needs.changes.outputs.code != 'true'
-        run: echo "Only documentation changed; the add-on checks are skipped."
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.changes.outputs.code == 'true'
         with:
           persist-credentials: false
       # The real-Anki smoke installs archives from the Rust packager.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: needs.changes.outputs.code == 'true'
         with:
           workspaces: tools/package-addon
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        if: needs.changes.outputs.code == 'true'
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: tests/requirements-anki-26.9.4.txt
+          cache-dependency-path: |
+            tests/requirements-anki-26.9.4.txt
+            tests/requirements-timezone.txt
       - name: Install Anki and Qt
-        if: needs.changes.outputs.code == 'true'
         run: |
           bash .github/scripts/ubuntu-archive.sh
           sudo apt-get install -y -qq libegl1 libgl1 libxkbcommon0 libfontconfig1 libnss3 libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxkbfile1 libasound2t64
           python -m pip install -r tests/requirements-anki-26.9.4.txt
       - name: Build the add-on packager
-        if: needs.changes.outputs.code == 'true'
         run: cargo build --locked --manifest-path tools/package-addon/Cargo.toml
       # The tests read AnkiQuest-Server master's shared fixtures and API
       # examples (docs/desktop.md, Server data).
       - name: Fetch the server's fixtures and examples
-        if: needs.changes.outputs.code == 'true'
         run: cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- server-data
       # The tests read the companion pictures of the pinned AnkiQuest-Art release,
       # downloaded once per pin: the packager checks each asset's SHA-256
       # against the pin before use, so a cached file can't change a picture.
       - name: Restore the Art release download
-        if: needs.changes.outputs.code == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.ANKIQUEST_ART_CACHE }}
           key: ankiquest-art-${{ hashFiles('ankiquest-art.json') }}
       - name: Fetch the companion pictures
-        if: needs.changes.outputs.code == 'true'
         run: cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- art
       - name: Lint the add-on
-        if: needs.changes.outputs.code == 'true'
         run: python -m pyflakes addon
       - name: Test the add-on and its real Anki APIs
-        if: needs.changes.outputs.code == 'true'
         run: python -m unittest discover -s tests -v
 
   # The screenshots are not committed. screenshot_store.yml stores each
@@ -212,7 +198,9 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: tests/requirements-anki-26.9.4.txt
+          cache-dependency-path: |
+            tests/requirements-anki-26.9.4.txt
+            tests/requirements-timezone.txt
       - name: Install Anki and Qt
         run: |
           bash .github/scripts/ubuntu-archive.sh

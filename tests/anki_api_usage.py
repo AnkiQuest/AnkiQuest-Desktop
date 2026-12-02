@@ -1,11 +1,12 @@
 """The host APIs used by the add-on, shared by the real-Anki and source compatibility checks."""
 import ast
-from pathlib import Path
 import re
+
+from addon_loader import addon_files
 
 
 def addon_trees():
-    for file in sorted((Path(__file__).resolve().parents[1] / "addon").rglob("*.py")):
+    for file in addon_files():
         yield ast.parse(file.read_text("utf-8"), filename=str(file), feature_version=(3, 9))
 
 

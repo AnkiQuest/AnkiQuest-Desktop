@@ -48,7 +48,36 @@ fn minimum_uses_release_sources() {
     let legacy = job(CI, "desktop-compat");
     assert!(legacy.contains(&"name: Desktop (Anki 24.11)"));
     assert!(legacy.contains(&"run: python -m unittest discover -s tests -p anki_24_11_api.py -v"));
-    assert!(legacy.iter().all(|line| !line.contains("pip install")));
+    let installs: Vec<_> = legacy
+        .iter()
+        .filter(|line| line.contains("pip install"))
+        .copied()
+        .collect();
+    assert_eq!(
+        installs,
+        ["run: python -m pip install -r tests/requirements-timezone.txt"]
+    );
+}
+
+#[test]
+fn desktop_jobs_share_timezone_data() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let runtime = job(CI, "desktop");
+    let dependencies = fs::read_to_string(root.join(requirements(&runtime))).unwrap();
+    assert!(
+        dependencies
+            .lines()
+            .any(|line| line == "-r requirements-timezone.txt")
+    );
+    let timezone = fs::read_to_string(root.join("tests/requirements-timezone.txt")).unwrap();
+    let version = timezone.trim().strip_prefix("tzdata==").unwrap();
+    assert!(
+        version.split('.').all(|part| part.parse::<u32>().is_ok()),
+        "the minimum job should install only the pinned time zone data"
+    );
+    for lines in [runtime, job(CI, "desktop-compat")] {
+        assert!(lines.contains(&r#"PYTHONTZPATH: """#));
+    }
 }
 
 #[test]

@@ -21,15 +21,26 @@ REAL_QT = {
 
 
 class LogicTests(unittest.TestLoader):
+    def __init__(self):
+        super().__init__()
+        self.unmatched = REAL_QT.copy()
+
     def getTestCaseNames(self, case):
         group = f"{case.__module__}.{case.__name__}"
-        if group in REAL_QT:
+        names = super().getTestCaseNames(case)
+        self.unmatched.difference_update(f"{group}.{name}" for name in names)
+        if names and group in REAL_QT:
+            self.unmatched.discard(group)
             return []
-        return [name for name in super().getTestCaseNames(case) if f"{group}.{name}" not in REAL_QT]
+        return [name for name in names if f"{group}.{name}" not in REAL_QT]
 
 
 def load_tests(_loader, _tests, _pattern):
-    return LogicTests().discover(str(Path(__file__).resolve().parent))
+    loader = LogicTests()
+    suite = loader.discover(str(Path(__file__).resolve().parent))
+    if loader.unmatched:
+        raise ValueError(f"No test matched these real Qt exclusions: {', '.join(sorted(loader.unmatched))}")
+    return suite
 
 
 if __name__ == "__main__":
