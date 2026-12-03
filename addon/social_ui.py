@@ -175,6 +175,8 @@ class _Window:
 
     def _visibility(self, checked):
         if "public" in self._people:
+            # The player's choice here replaces a sign-up answer still waiting to be sent.
+            self._addon.drop_profile_choice()
             self._change(_Social.VISIBILITY, public=checked)
 
     def _render_people(self, people):

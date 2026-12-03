@@ -314,7 +314,13 @@ class Settings(unittest.TestCase):
                     [label.text() for label in dialog.findChildren(QLabel)],
                 )
                 public.setChecked(True)
+                fields = dialog.findChildren(QLineEdit)
+                fields[1].setText("ana")
+                fields[2].setText("long enough pw")
                 self.button(dialog, "Create account").click()
+
+                # A refused submit keeps the dialog open; fail now instead of waiting on it.
+                self.assertFalse(dialog.isVisible(), "submit did not close the dialog")
             except Exception as error:
                 errors.append(error)
                 dialog.reject()
@@ -324,7 +330,28 @@ class Settings(unittest.TestCase):
         if errors:
             raise errors[0]
         self.assertTrue(sent[0]["new"])
-        self.assertTrue(sent[0]["public"], "the ticked answer is sent")
+        self.assertIs(ui.Profile.PUBLIC, sent[0]["profile"], "the ticked answer is sent")
+
+    def test_the_unsaved_profile_choice_offers_a_retry(self):
+        texts, errors = [], []
+
+        def interact(button):
+            box = app.activeModalWidget()
+            try:
+                texts.append(box.text())
+                self.button(box, button).click()
+            except Exception as error:
+                errors.append(error)
+                box.reject()
+
+        answers = []
+        for button in ("Try again", "Later"):
+            QTimer.singleShot(0, lambda button=button: interact(button))
+            answers.append(ui.ask_profile_retry(None))
+        if errors:
+            raise errors[0]
+        self.assertIn("did not save your Public profile choice", texts[0])
+        self.assertEqual([True, False], answers)
 
     def test_sync_switch_is_on_by_default_and_saved_for_this_device(self):
         def turn_off(dialog):

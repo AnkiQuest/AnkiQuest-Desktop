@@ -19,7 +19,7 @@ from aqt.utils import openLink, tooltip
 
 from . import board, delivery, heatmap_ui, home, notify, ui, updates, web
 from . import companion_ui, greeting, inbox_ui, moments, moments_ui, moods, reveal_ui, share, sharing
-from . import password_prompt, password_ui
+from . import password_prompt, password_ui, profile_choice
 from .inbox import CHALLENGE_ROUTE
 from .language import plural, tr
 from .client import (
@@ -162,6 +162,20 @@ class _CountdownOffer(Enum):
     AFTER_SYNC = auto()
 
 
+class _ChoiceSend(Enum):
+    """Sending the kept "Public profile" answer (profile_choice)."""
+    IDLE = auto()
+    SENDING = auto()
+
+
+class _Retry(Enum):
+    """What happens when the kept "Public profile" answer fails again."""
+    # The player asked to retry: ask again.
+    ASK = auto()
+    # A poll sent it: keep it for the next poll.
+    QUIET = auto()
+
+
 state = {
     # Idle, uploading, waiting for a retry, or holding the last failure.
     "upload": None,
@@ -186,6 +200,7 @@ state = {
     # How often the player answered the card (Not now or a saved password). A poll that started
     # before the latest answer is stale for the card and leaves it as the answer set it.
     "password_answers": 0,
+    "profile_choice": _ChoiceSend.IDLE,
 }
 
 mw.addonManager.setWebExports(__name__, r"art/(aki|ankilope|anki_tan|bluma)_[a-z0-9_]+\.png")
@@ -681,6 +696,7 @@ def poll(quiet=False):
     # Queue offers first; the activity poll refreshes quiet hours before delivery.
     copies_ui.poll(quiet=True)
     _poll_settings()
+    _send_profile_choice(_Retry.QUIET)
     api = client()
     account = [api.base, api.user, api.token]
     prefs = mw.pm.profile
@@ -983,19 +999,30 @@ def submit_account(values, finish):
     device = "Anki desktop (%s)" % (platform.system() or "computer")
 
     def work():
-        if values["new"]:
-            return sign_up(values["url"], values["user"], values["password"], values["display"], device, values.get("public"))
-        return sign_in(values["url"], values["user"], values["password"], device, values.get("code"))
+        if not values["new"]:
+            return sign_in(values["url"], values["user"], values["password"], device, values.get("code")), None
+        answer = sign_up(values["url"], values["user"], values["password"], values["display"], device)
+
+        # The account exists. Its "Public profile" answer goes with its new token; if that fails,
+        # the answer is kept with the account and sent again (_send_profile_choice).
+        api = Client(values["url"], answer["user"], answer["token"])
+        try:
+            profile_choice.send(api, values["profile"])
+        except Exception as error:
+            print("ankiquest public profile:", error)
+            return answer, profile_choice.record(api, values["profile"])
+        return answer, None
 
     def done(future):
         try:
-            answer = future.result()
+            answer, unsent = future.result()
         except Exception as e:
             # A right password for an account with two-factor: ask for the code next.
             asks = isinstance(e, ServerError) and e.second_factor is not SecondFactor.NONE
             finish(None, account_error(e), ui.Ask.CODE if asks else ui.Ask.NOTHING)
             return
-        finish({"url": values["url"], "user": answer["user"], "token": answer["token"]}, None)
+        account = {"url": values["url"], "user": answer["user"], "token": answer["token"]}
+        finish(dict(account, **{profile_choice.KEY: unsent}), None)
 
     mw.taskman.run_in_background(work, done)
 
@@ -1011,7 +1038,10 @@ def open_account():
 
 
 def _finish_sign_in(answer):
-    _save_account_config(answer)
+    # Any kept "Public profile" answer belonged to the account signed in before.
+    _save_account_config(dict({profile_choice.KEY: None}, **answer))
+    if _profile_choice(client()) is not None and ui.ask_profile_retry(mw):
+        _send_profile_choice(_Retry.ASK)
     state["profile"] = None
     state["place"] = None
     state["companion"], state["companion_account"] = "aki", None
@@ -1020,6 +1050,44 @@ def _finish_sign_in(answer):
     poll(quiet=True)
     tooltip(tr("Signed in as %s.") % html.escape(answer["user"]))
     home.sync_goal(prompt=True)
+
+
+def _profile_choice(api):
+    """The "Public profile" answer the server does not have yet for `api`'s account, or None."""
+    return profile_choice.pending(config().get(profile_choice.KEY), api)
+
+
+def _send_profile_choice(retry):
+    """Sends the kept "Public profile" answer and forgets it once the server has it."""
+    api = client()
+    profile = _profile_choice(api)
+    if profile is None or state["profile_choice"] is _ChoiceSend.SENDING:
+        return
+    state["profile_choice"] = _ChoiceSend.SENDING
+
+    def done(future):
+        state["profile_choice"] = _ChoiceSend.IDLE
+        try:
+            future.result()
+        except Exception as error:
+            print("ankiquest public profile:", error)
+            if retry is _Retry.ASK and ui.ask_profile_retry(mw):
+                _send_profile_choice(retry)
+            return
+
+        # Forget it only if it is still this account's answer.
+        if _profile_choice(api) is profile:
+            save_config({profile_choice.KEY: None})
+        if retry is _Retry.ASK:
+            tooltip(tr("Profile choice saved."))
+
+    mw.taskman.run_in_background(lambda: profile_choice.send(api, profile), done)
+
+
+def drop_profile_choice():
+    """Forgets a kept "Public profile" answer: the player chose again under Friends."""
+    if config().get(profile_choice.KEY) is not None:
+        save_config({profile_choice.KEY: None})
 
 
 def _account_id(api):
