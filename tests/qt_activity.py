@@ -6,7 +6,7 @@ from http import HTTPStatus
 import unittest
 from unittest.mock import Mock, patch
 
-from aqt.qt import QCoreApplication, QEvent, QLabel, QLineEdit, QPushButton
+from aqt.qt import QCoreApplication, QEvent, QLabel, QLineEdit, QPushButton, Qt
 from addon_loader import load_in_package
 from qt_support import app, finish, main_window
 
@@ -72,6 +72,33 @@ class Activity(unittest.TestCase):
         self.assertEqual([4, 3], [row["id"] for row in window._page.items])
         self.assertFalse(window._more.isVisible())
         self.assertIn("before=4", self.api._request.call_args.args[0])
+
+    def test_a_received_share_displays_its_optional_note_as_plain_text(self):
+        share = {"kind": "share", "sender": "ana", "title": "Ana shared a win", "body": "I conquered a card!"}
+        note = "A month of practice!\n<b>At last</b>"
+        self.page["items"] = [dict(share, id=4, note=note), dict(share, id=3)]
+        self.dialog.reload()
+        self.finish()
+
+        self.api._request.assert_called_once_with("/api/activity/hill?limit=50")
+        rows = self.dialog._inbox._rows
+        with_note, without_note = (rows.itemAt(i).widget().findChildren(QLabel) for i in range(2))
+        notes = [label for label in with_note if label.text() == note]
+        self.assertEqual(1, len(notes), "the recipient should see the sender’s note once")
+        shown = notes[0]
+        self.assertEqual(Qt.TextFormat.PlainText, shown.textFormat())
+        self.assertTrue(shown.wordWrap())
+        self.assertIn(share["body"], [label.text() for label in with_note])
+        self.assertEqual([label.text() for label in with_note if label is not shown],
+                         [label.text() for label in without_note])
+
+    def test_a_received_note_cannot_appear_after_switching_accounts(self):
+        self.page["items"] = [{"id": 4, "kind": "share", "sender": "ana", "note": "Just for you"}]
+        self.dialog.reload()
+        self.api = client.Client("https://quest.test", "other", "other-token")
+        self.finish()
+        self.assertIsNone(self.dialog._inbox._page)
+        self.assertNotIn("Just for you", [label.text() for label in self.dialog.findChildren(QLabel)])
 
     def test_old_filter_replies_cannot_replace_the_new_filter(self):
         window = self.dialog._inbox

@@ -253,6 +253,8 @@ def _row(entry, context):
         layout.addWidget(_plain(tr("In reply to: %s") % original["body"], muted=True))
     if body:
         layout.addWidget(_plain(body))
+    if entry.get("kind") == "share" and entry.get("note"):
+        layout.addWidget(_plain(entry["note"]))
     if entry.get("image") and entry.get("sender"):
         layout.addWidget(_thumbnail(share.absolute(context.api.base, entry["image"]), context))
     status = _plain("")
