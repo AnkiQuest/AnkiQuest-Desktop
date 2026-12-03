@@ -11,8 +11,13 @@ from unittest.mock import Mock, patch
 ADDON = Path(__file__).resolve().parents[1] / "addon"
 
 
+# The packager writes the rules bindings here; native_rules loads them by path, not as modules.
+GENERATED = ADDON / "rules"
+
+
 def addon_files():
-    return sorted(ADDON.rglob("*.py"))
+    """The add-on's own Python files, without the generated rules bindings."""
+    return sorted(path for path in ADDON.rglob("*.py") if GENERATED not in path.parents)
 
 
 def load_module(name, file, package=False):
