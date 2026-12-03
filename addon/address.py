@@ -43,6 +43,6 @@ def move_profile(profile, old, new):
 
 
 def move_shown(shown, old, new):
-    """A per-account list kept as "address player" (goal setup shown, goal moved), for address `new`."""
+    """The goal setup prompts shown, kept as "address player", for address `new`."""
     prefix = old + " "
     return [new + " " + key[len(prefix):] if isinstance(key, str) and key.startswith(prefix) else key for key in shown or []]

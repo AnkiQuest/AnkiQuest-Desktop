@@ -54,7 +54,6 @@ UPLOADS_KEY = "ankiquestUploadsByAccount"
 ORDER_KEY = "ankiquestLastOrder"
 ORDER_WEEK_KEY = "ankiquestLastOrderWeek"
 INBOX_KEY = "ankiquestInboxCursor"
-STREAK_DAY_KEY = "ankiquestStreakDay"
 UPDATE_CHECK_KEY = "ankiquestUpdateCheckedAt"
 SIGN_IN_OFFER_KEY = "ankiquestSignInOffered"
 ADDON_DIR = Path(__file__).resolve().parent
@@ -1047,7 +1046,7 @@ def _save_account_config(values):
         checkpoint.pop("shared", None)
         checkpoint.pop("last_upload", None)
     if profile is not None:
-        for key in (ORDER_KEY, ORDER_WEEK_KEY, INBOX_KEY, STREAK_DAY_KEY, copies_ui.SEEN_KEY):
+        for key in (ORDER_KEY, ORDER_WEEK_KEY, INBOX_KEY, copies_ui.SEEN_KEY):
             profile.pop(key, None)
     state.update(
         upload=None, polling=None, poll_failure=None, reauth=None, profile=None, place=None, inbox=[], activity=None,

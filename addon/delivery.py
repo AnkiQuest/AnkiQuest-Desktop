@@ -22,11 +22,7 @@ def _record(profile, api):
     for record in records:
         if record["account"] == account:
             return record
-    # Only the first account inherits the pre-upgrade profile cursor.
-    cursor = profile.get("ankiquestInboxCursor", 0) if not records else 0
-    record = {"account": account, "cursor": cursor, "pending": [],
-              "copies": list(profile.get("ankiquestSeenDeckCopies") or []) if not records else [],
-              "warned": profile.get("ankiquestStreakDay") if not records else None}
+    record = {"account": account, "cursor": 0, "pending": [], "copies": [], "warned": None}
     records.append(record)
     return record
 
@@ -179,7 +175,6 @@ class _Delivery:
         warning = notify.streak_warning(profile, int(addon.config().get("streak_hours", 2) or 0), now_ms, record.get("warned"))
         if warning and self._show(profile["streak_warning"]):
             record["warned"] = warning[1]
-            self._profile[addon.STREAK_DAY_KEY] = warning[1]
 
     def _show(self, entry):
         addon, mw = self._addon, self._addon.mw

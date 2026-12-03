@@ -194,15 +194,6 @@ class GoalTests(unittest.TestCase):
         self.assertFalse(goals.to_report(done._replace(reached=True), self.me, 1000, None))
         self.assertFalse(goals.to_report(done._replace(mode="cards"), self.me, 1000, None))
 
-    def test_an_older_add_ons_goal_moves_to_the_server(self):
-        self.assertIsNone(goals.legacy_goal({}))
-        self.assertIsNone(goals.legacy_goal({"goal_mode": "backlog", "goal_backlog_percent": 10}))
-        for percent, days in ((5, 60), (20, 14), (34, 7), (100, 1)):
-            self.assertEqual({"mode": "backlog", "value": days}, goals.legacy_goal({"goal_mode": "backlog", "goal_backlog_percent": percent}))
-        self.assertEqual({"mode": "cards", "value": 5000}, goals.legacy_goal({"goal_mode": "cards", "goal_cards": 9000}))
-        self.assertEqual({"mode": "minutes", "value": 15}, goals.legacy_goal({"goal_mode": "minutes", "goal_minutes": 15}))
-        self.assertEqual({"mode": "off"}, goals.legacy_goal({"goal_mode": "off"}))
-
     def test_streak_minimum_is_remembered_per_account(self):
         me, other = self.me, ["https://quest.example", "cerro"]
         minutes, stored = goals.remembered_streak_minutes({"today": {"streak_minutes": 7}}, None, me)
@@ -913,7 +904,6 @@ class HomeTests(unittest.TestCase):
             self.settings["url"], self.settings["user"], self.settings["token"], "en")
         self.mw.pm.profile[self.home.SESSION_KEY] = {"account": ["https://example.test", "hill"], "reviews": 2}
         self.settings[self.home.SETUP_SHOWN] = ["https://example.test hill"]
-        self.settings[self.home.GOAL_MOVED] = ["https://example.test hill"]
         self.home.local["capabilities"] = None
         self.home.load_capabilities(self.api)
         return there
@@ -927,7 +917,6 @@ class HomeTests(unittest.TestCase):
         self.assertEqual(["https://anki.example.test", "hill"], self.mw.pm.profile[self.home.PLAN_KEY]["account"])
         self.assertEqual(["https://anki.example.test", "hill"], self.mw.pm.profile[self.home.SESSION_KEY]["account"])
         self.assertEqual(["https://anki.example.test hill"], self.settings[self.home.SETUP_SHOWN])
-        self.assertEqual(["https://anki.example.test hill"], self.settings[self.home.GOAL_MOVED])
 
     def test_a_player_stays_when_the_token_fails_at_the_main_address(self):
         self.moving_to("https://anki.example.test", works=False)
@@ -1006,49 +995,6 @@ class HomeTests(unittest.TestCase):
         self.home.goal_ui = SimpleNamespace(goal_dialog=Mock(return_value=None))
         return calls
 
-    def test_an_older_goal_moves_to_the_server_once_and_needs_no_setup(self):
-        self.settings.update(goal_mode="cards", goal_cards=80, goal_backlog_percent=10, goal_minutes=20)
-        calls = self.serve({"mode": "backlog", "value": 30, "since": 20000, "chosen": False})
-        self.home.sync_goal(prompt=True)
-        self.assertEqual(("/api/goal/hill", {"mode": "cards", "value": 80}, "PUT"), calls[-1])
-        self.assertEqual(["https://example.test hill"], self.settings["goal_moved"])
-        self.home.goal_ui.goal_dialog.assert_not_called()
-        self.assertEqual("cards", self.mw.pm.profile[self.home.PLAN_KEY]["mode"])
-        self.home.sync_goal()
-        self.assertEqual(1, sum(1 for call in calls if call[2] == "PUT"))
-
-    def test_a_chosen_server_goal_survives_an_upgrade_with_an_older_goal(self):
-        self.settings.update(goal_mode="cards", goal_cards=80)
-        calls = self.serve({"mode": "minutes", "value": 15, "since": 20000, "chosen": True})
-        self.home.sync_goal(prompt=True)
-        self.assertFalse(any(call[2] == "PUT" for call in calls))
-        self.home.goal_ui.goal_dialog.assert_not_called()
-        self.assertEqual("minutes", self.mw.pm.profile[self.home.PLAN_KEY]["mode"])
-        self.assertEqual(["https://example.test hill"], self.settings["goal_moved"])
-
-    def test_a_failed_goal_upload_keeps_the_old_choice_for_the_next_sync(self):
-        self.settings.update(goal_mode="cards", goal_cards=80)
-        calls = self.serve({"mode": "backlog", "value": 30, "since": 20000, "chosen": False})
-        with patch.object(self.home.goals, "put", side_effect=OSError("offline")):
-            self.home.sync_goal(prompt=True)
-        self.assertEqual(80, self.settings["goal_cards"])
-        self.home.goal_ui.goal_dialog.assert_not_called()
-        self.home.sync_goal(prompt=True)
-        self.assertEqual(("/api/goal/hill", {"mode": "cards", "value": 80}, "PUT"), calls[-1])
-        self.assertEqual(["https://example.test hill"], self.settings["goal_moved"])
-
-    def test_an_older_goal_moves_once_for_each_account(self):
-        self.settings.update(goal_mode="cards", goal_cards=80)
-        calls = self.serve({"mode": "backlog", "value": 30, "since": 20000, "chosen": False})
-        self.home.sync_goal()
-        self.api.user = self.api.name = "ana"
-        self.home.sync_goal()
-        self.home.sync_goal()
-        puts = [call for call in calls if call[2] == "PUT"]
-        self.assertEqual(["/api/goal/hill", "/api/goal/ana"], [call[0] for call in puts])
-        self.assertEqual(80, self.settings["goal_cards"])
-        self.assertEqual(["https://example.test hill", "https://example.test ana"], self.settings["goal_moved"])
-
     def test_the_goal_dialog_opens_by_itself_once_per_account_while_no_goal_is_chosen(self):
         calls = self.serve({"mode": "backlog", "value": 30, "since": 20000, "chosen": False})
         self.home.goal_ui.goal_dialog.return_value = ("backlog", 14)
@@ -1060,18 +1006,6 @@ class HomeTests(unittest.TestCase):
         self.home.goal_ui.goal_dialog.assert_called_once()
         self.home.sync_goal(prompt=False)
         self.home.goal_ui.goal_dialog.assert_called_once()
-
-    def test_signing_out_during_an_upgrade_cancels_the_pending_goal_write(self):
-        self.settings.update(goal_mode="cards", goal_cards=80)
-        calls = self.serve({"mode": "backlog", "value": 30, "since": 20000, "chosen": False})
-        tasks = []
-        self.mw.taskman.run_in_background = lambda work, done: tasks.append((work, done))
-        self.home.sync_goal(prompt=True)
-        self.home.clear_account()
-        self.run_task(*tasks.pop())
-        self.assertFalse(any(call[2] == "PUT" for call in calls))
-        self.assertEqual(80, self.settings["goal_cards"])
-        self.home.goal_ui.goal_dialog.assert_not_called()
 
     def test_goal_setup_joins_a_pending_silent_read(self):
         calls = self.serve({"mode": "backlog", "value": 30, "since": 20000, "chosen": False})
