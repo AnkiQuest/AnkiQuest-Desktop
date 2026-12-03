@@ -1,32 +1,55 @@
 # Desktop compatibility and packages
 
-AnkiQuest supports Anki 23.10 and newer with Qt 6. CI pins the oldest supported
-release (23.10, Python 3.9) and the current release (26.09.4, Python 3.12).
-The manifest keeps `min_point_version: 231000`; there is no known incompatible
-newer release that needs a maximum version.
+AnkiQuest supports Anki 24.11 and newer with Qt 6. The add-on manifest sets
+`min_point_version` to `241100`. For security fixes, use the current stable
+Anki release. [Anki release notes](https://github.com/ankitects/anki/releases/latest)
 
 ## Run the checks
 
-Use a separate virtual environment for each Anki version:
+Run the add-on and screenshot tests with Anki 26.9.4 and Python 3.12.
+The pinned `aqt[qt]` extra supplies its matching Qt, WebEngine and SIP.
+
+CI compares each screenshot with the stored drawing of its exact base commit.
+When the Anki or Qt pin changes, CI redraws that same base with the new renderer
+and compares every screen and pixel with the PR. The `screenshot-renderer-baselines`
+artifact contains the original and redrawn images for review.
 
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install -r tests/requirements-anki-26.9.4.txt
 python -m pyflakes addon
-QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -v
+PYTHONTZPATH="" QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -v
 cargo run --manifest-path tools/package-addon/Cargo.toml -- --output ankiquest.ankiaddon
 ```
 
 On Windows, activate `.venv\Scripts\Activate.ps1` and set
-`$env:QT_QPA_PLATFORM = "offscreen"` before running the tests. For the oldest
-version, create another environment with `tests/requirements-anki-23.10.txt`.
-The current `aqt[qt]` extra pins its matching Qt, WebEngine and SIP packages;
-the older requirements explicitly pin those packages. Do not install an
-unbounded PyQt/WebEngine combination on top of these environments.
+`$env:QT_QPA_PLATFORM = "offscreen"` before running the tests. Both CI jobs
+set `PYTHONTZPATH` to an empty string so Python uses the pinned time zone
+data for the rollover and daylight saving tests.
 
-The two **Desktop (Anki …)** jobs use Rust only to build the archive the
-smoke installs (`tools/package-addon`, as releases do). Each checks:
+**Desktop (Anki 24.11)** reads the official 24.11 release files on a current
+Python interpreter. It verifies the hashes of the Anki and Qt wheels, then
+reads the Python source and Qt declarations as data. It checks add-on syntax
+against Python 3.9's grammar, host imports, hook names, main-window services
+and the timer and collection signatures used in the smoke test. It also
+runs the add-on tests that use stand-ins on Python 3.9, with the shared
+server fixtures and companion pictures. This includes importing every add-on
+module with stand-ins for Anki and Qt. CI does not run Anki 24.11 itself.
+The current Anki release covers real host behaviour and rendering.
+
+```sh
+python -m unittest discover -s tests -p anki_24_11_api.py -v
+cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- server-data
+cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- art
+python3.9 -m pip install -r tests/requirements-timezone.txt
+PYTHONTZPATH="" python3.9 tests/without_anki.py -v
+```
+
+For an offline run, set `ANKIQUEST_24_11_WHEELS` to a directory containing
+the four files listed in `tests/anki-24.11-sources.sha256`.
+
+**Desktop (Anki 26.9.4)** uses the release packager and runs the following checks.
 
 - Every add-on unit test, including real Qt dialogs in separate processes.
 - The whole packaged add-on, installed through Anki's real `AddonManager` into
@@ -40,9 +63,9 @@ smoke installs (`tools/package-addon`, as releases do). Each checks:
   rank/share words, every board shape, notifications, activity, goals, decks,
   capabilities and conquered-card actions. `wins.json` cross-checks the win
   IDs used by notification shares and card-image URLs; desktop does not list
-  `/api/wins` itself. The recordings are copies from AnkiQuest-Server (see
-  [Server snapshot](#server-snapshot)), where the server regenerates and
-  verifies them.
+  `/api/wins` itself. The recordings come from AnkiQuest-Server master (see
+  [Server data](#server-data)), where the server regenerates and verifies
+  them.
 - Upload/reconcile/refresh regressions in `test_deck_completion.py` and
   `test_addon_uploads.py`; feedback, conquest paths and web navigation in
   `test_desktop_board.py`; clipboard text in `test_addon_sharing.py` and
@@ -54,48 +77,44 @@ artifact. PR and release builds use the same packager, `tools/package-addon`;
 `meta.json`, caches, tests and hidden files, and include `version.json`,
 `build.json` and a manifest `human_version`. The latter is verified through Anki's installed
 metadata, and Settings shows the same version. A source checkout says
-**Local copy**. Stable releases still require an owner-created `addon-N` tag;
-a PR artifact does not publish a stable release.
+**Local copy**. For a stable release, hill or Aldana creates the `addon-N` tag.
 
-When Anki releases a new version, update the current requirements file and CI
-matrix together, keeping the oldest job until its support is deliberately
-changed. Verify the release's own Qt extra, both full test jobs and a normal
-interactive study session before claiming support. Add an upper version
-bound only for a reproduced incompatibility.
+When Anki releases a new version, update the current requirements, runtime job
+and both screenshot jobs together. Verify the release's own Qt extra, the
+full add-on suite, the 24.11 source checks and a normal interactive study
+session before claiming support. Add an upper version bound only for a
+reproduced incompatibility.
 
-## Server snapshot
+## Server data
 
-The add-on tests come from one AnkiQuest-Server commit, named in
-`tests/ankiquest-server.sha`:
+The add-on tests run against AnkiQuest-Server `master`. They read:
 
-- `tests/fixtures/*.json`: copies of Server's `tests/fixtures/`, the rules
-  both clients test against.
-- `tests/api-examples/*.json`: copies of the Server `docs/api/examples/`
-  the add-on tests read.
+- `tests/fixtures/*.json`: Server's `tests/fixtures/`, the rules both
+  clients test against.
+- `tests/api-examples/*.json`: Server's `docs/api/examples/`.
 
-The **Desktop** jobs compare each copied file with the pinned commit.
-
-The snapshot includes countdowns, observed study and companion unlocks.
-Every shared fixture is in `tests/fixtures/`; there are no separate copies
-from commits ahead of the pin.
-
-Never edit a copy. Change Server first, then bump the pin and every copy
-in one pull request, from a Server checkout next to this one:
+Neither is committed. The packager copies them from a shallow, sparse
+clone of `master`. The current-version Desktop job does this before the tests.
 
 ```sh
-sha=$(git -C ../AnkiQuest-Server rev-parse <server-commit>)
-git -C ../AnkiQuest-Server checkout "$sha"
-echo "$sha" > tests/ankiquest-server.sha
-for f in tests/fixtures/*.json; do cp "../AnkiQuest-Server/$f" "$f"; done
-for f in tests/api-examples/*.json; do cp "../AnkiQuest-Server/docs/api/examples/${f##*/}" "$f"; done
+cargo run --manifest-path tools/package-addon/Cargo.toml -- server-data
 ```
 
-To read a new fixture or example, copy it from the same commit.
+To test a server change before it reaches `master`, copy from its
+checkout instead:
+
+```sh
+cargo run --manifest-path tools/package-addon/Cargo.toml -- server-data --from ../AnkiQuest-Server
+```
+
+Never add a fixture or example here: change Server first. A server change
+that breaks these tests is fixed in the same change, or the add-on is
+updated right after.
 
 ## Companion pictures
 
-The add-on's pictures (`addon/art/<name>.png` and the faces
-`addon/<companion>_face.png`) and Anki-tan's licence for hers
+The add-on's pictures (`addon/art/<name>.png`, faces included) and
+Anki-tan's licence for hers
 (`addon/art/LICENSE-Anki-tan.md`) are not committed. They come from the
 `addon-art.zip` asset of the [AnkiQuest-Art](https://github.com/AnkiQuest/AnkiQuest-Art)
 release that `ankiquest-art.json` pins, with its SHA-256. AnkiQuest-Sync
@@ -117,18 +136,23 @@ release that is not published yet, set `ANKIQUEST_ART_DIR` to a folder
 holding its assets (from AnkiQuest-Art's `tools/release/build.sh`); they
 are checked against the pin the same way.
 
+CI keeps that folder in the Actions cache, keyed by the SHA-256 of
+`ankiquest-art.json`, so each pin is downloaded once. Pull requests and
+merge groups only restore it; the add-on archive job on `master` saves it.
+
 Where a companion has no master for a pose, the add-on shows the fallback
-`tests/fixtures/companion_poses.json` names; a core pose not drawn yet
-shows the core pose `CORE_FALLBACKS` in `addon/moods.py` names, as
-AnkiQuest-Art's `poses.json` does.
+the pinned AnkiQuest-Art release's `poses.json` (copied beside the code by
+`-- art`) names; a core pose not drawn yet shows the core pose its
+`core_fallbacks` name, read by `addon/moods.py`.
 
 ## API audit
 
-Checked against the installed 23.10 and 26.09.4 APIs:
+The original audit exercised both installed releases. CI now runs the smoke
+test on 26.9.4 and checks the 24.11 source declarations.
 
 | API | Finding |
 | --- | --- |
-| `QNetworkCookie` | Neither `aqt.qt` exports it. Keep the direct `PyQt6.QtNetwork` import; Qt 6 is already required. The Qt import test checks it on both versions. |
+| `QNetworkCookie` | The add-on imports it directly from `PyQt6.QtNetwork`. CI checks the declaration on 24.11 and the import on the current release. |
 | `mw.progress.timer` | Both accept `repeat` and `parent`. The smoke calls that signature; the old `TypeError` fallbacks are removed. |
 | `mw.col.startTimebox()` | Both expose this collection API; the smoke calls it on a real collection. |
 | `col.get_config("rollover", 4)` | Both map this legacy key to scheduling preferences. The smoke sets a non-default rollover of 7 through `set_preferences()` and reads 7 through this call. |
@@ -170,7 +194,7 @@ survive the installation-directory change. Keep a collection backup.
 See the [listing update procedure](ankiweb-listing.md#updating-the-listing).
 
 References: [Anki add-on sharing](https://docs.ankiweb.net/addons/sharing.html),
-[Anki 26.09.4](https://github.com/ankitects/anki/releases/tag/26.09.4),
+[Anki 26.9.4](https://github.com/ankitects/anki/releases/tag/26.09.4),
 [aqt package metadata](https://pypi.org/project/aqt/26.9.4/).
 
 ## Language and shared wording
@@ -191,9 +215,9 @@ need a complete translation, not isolated switches to `Salvar`.
 `tests/fixtures/desktop-wording.json` records reviewed Android strings for
 the same settings groups, moments and sharing screens, with the source
 commit. The translation test checks these across all four languages.
-After reviewing Android changes, update the fixture in AnkiQuest-Server,
-then bump the [Server snapshot](#server-snapshot) and the desktop wording
-together; CI does not fetch a moving Android branch. Positional Android
+After reviewing Android changes, update the fixture in AnkiQuest-Server
+and the desktop wording together (see [Server data](#server-data)); CI
+does not fetch a moving Android branch. Positional Android
 placeholders are normalized to Python placeholders. Identical English
 labels in different contexts (such as a noun versus a reply button) are
 not automatically copied.

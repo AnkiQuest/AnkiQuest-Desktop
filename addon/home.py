@@ -10,7 +10,7 @@ from html import escape
 
 from aqt import gui_hooks, mw
 
-from . import address, countdowns, day_verdict, deck_moments, deck_names, goal_ui, goals, heatmap_ui, moods, today
+from . import address, countdowns, day_verdict, deck_moments, deck_names, goal_ui, goals, heatmap_ui, mood_debug, moods, today
 from .board import _day_label
 from .client import Client, offset_west_min
 from .deck_completion import deck_snapshots, study_day
@@ -23,12 +23,25 @@ REACHED_KEY = "ankiquestGoalReported"
 SETUP_SHOWN = "goal_setup_shown"
 STREAK_MINUTES_KEY = "ankiquestStreakMinutes"
 CELEBRATED_KEY = "ankiquestGoalCelebrated"
+FREEZE_PICTURE_KEY = "ankiquestFreezePictureShown"
 SESSION_KEY = "ankiquestLastStudySession"
 BOARD_MS = 5 * 60 * 1000
 BOARD_RETRY_MS = 30_000
 BOARD_RETRY_CAP_MS = BOARD_MS
 CACHE_MS = 2000
 _RECAP_MS = 7 * 86_400_000
+
+
+class _Visit(Enum):
+    CLOSED = auto()
+    OPEN = auto()
+
+
+@dataclass(frozen=True)
+class _FreezeVisit:
+    owner: str
+    end: int
+
 
 local = {
     "addon": None,
@@ -48,6 +61,7 @@ local = {
     "board_window": None,
     "friends_window": None,
     "pictures": None,
+    "today_visit": _Visit.CLOSED,
 }
 
 
@@ -155,23 +169,43 @@ def _served_goal(profile):
     return moods.Goal.REACHED if served is True else moods.Goal.OPEN
 
 
+def _debug():
+    """The debug override and thresholds of this add-on's config (mood_debug): a local choice
+    the server never sees."""
+    config = addon().config()
+    return (*mood_debug.Override.read(config), mood_debug.thresholds(config))
+
+
 def today_mood():
     """Today's streak mood and streak, by the one rule (moods.today_mood). The goal is the
-    server's word; the Today panel also counts reviews it has not uploaded yet."""
+    server's word; the Today panel also counts reviews it has not uploaded yet. The hidden
+    debug menu (mood_debug) can force the mood."""
     profile = addon().state["profile"]
     view = _profile_for_display(profile)
-    return moods.today_mood(view, _served_goal(profile)), int((view or {}).get("streak") or 0)
+    kind, value, limits = _debug()
+    shown = mood_debug.mood(moods.today_mood(view, _served_goal(profile), limits, now_ms=now_ms()), kind, value)
+    return shown, int((view or {}).get("streak") or 0)
+
+
+def mood_marker():
+    """The line marking the debug override on the surfaces it changes; None without one."""
+    return mood_debug.marker(_debug()[0])
 
 
 def pose_url(chosen_companion):
     """The companion's pose for today's streak."""
-    return _pose_url(moods.mood_pose(chosen_companion, *today_mood()))
+    kind, value, _limits = _debug()
+    return _pose_url(mood_debug.pose(chosen_companion, *today_mood(), kind, value))
 
 
 def streak_flame(view):
     """The flame beside the streak length of a displayed profile, with the server's goal, for
     when the collection cannot be read; the Today panel's comes with today_view."""
-    return moods.today_flame(view, _served_goal(addon().state["profile"]))
+    kind, value, limits = _debug()
+    shown = mood_debug.mood(
+        moods.today_mood(view, _served_goal(addon().state["profile"]), limits, now_ms=now_ms()), kind, value,
+    )
+    return moods.flame(shown)
 
 
 def days_for(deck_browser=None):
@@ -541,16 +575,22 @@ def today_view(deck_browser, chosen_companion):
     streak = int((profile or {}).get("streak") or 0)
 
     # One streak mood picks the pose and, before the decks do, the line (as Android's Home card).
-    streak_mood = moods.today_mood(profile, goal)
-    pose = moods.mood_pose(chosen_companion, streak_mood, streak)
-    mood = moods.mood(streak_mood, [day.due for day in days], focus.due if focus else 0, profile, now_ms())
+    # The hidden debug menu (mood_debug) can force it; the marker says so on the panel.
+    kind, value, limits = _debug()
+    now = now_ms()
+    streak_mood = mood_debug.mood(moods.today_mood(profile, goal, limits, now_ms=now), kind, value)
+    pose = mood_debug.pose(chosen_companion, streak_mood, streak, kind, value)
+    if kind is mood_debug.Override.AUTO:
+        pose = _opening_picture(api, profile, chosen_companion, now) or pose
+    mood = moods.mood(streak_mood, [day.due for day in days], focus.due if focus else 0, profile, now)
     line, values = moods.message(chosen_companion, mood, streak)
     session = last_session(api)
     return {
         "profile": profile,
         "art": _pose_url(pose),
-        "flame": moods.today_flame(profile, goal),
-        "mood": tr(line) % values if line and chosen_companion != "none" else None,
+        # The flame follows the shown mood, so a forced mood carries its flame with it.
+        "flame": moods.flame(streak_mood),
+        "mood": (tr(line) % values if line and chosen_companion != "none" else None),
         "winner": art_url(chosen_companion, moods.WINNER),
         "focus": focus_view(focus),
         "goal": goal_view(status),
@@ -562,6 +602,59 @@ def today_view(deck_browser, chosen_companion):
         "countdown": _countdown_or_none(),
         "password": addon().state.get("password_prompt") == account(api),
     }
+
+
+def _opening_picture(api, profile, companion, now):
+    """The picture already selected for this visit. Rendering cannot record a visit."""
+    visit = local["today_visit"]
+    day = moods.current(profile, now)
+    end = (day or {}).get("day_ends_at") or 0
+    if end <= now or visit != _FreezeVisit(json.dumps(owner(api)), end):
+        return None
+    return moods.forced_pose(companion, moods.FREEZE_USED)
+
+
+def update_today_visit():
+    """Select the first picture at entry or when the profile arrives during an open visit."""
+    visit = local["today_visit"]
+    prefs = mw.pm.profile
+    if visit is _Visit.CLOSED or prefs is None:
+        return
+    api = addon().client()
+    state = addon().state
+    now = now_ms()
+    day = moods.current(state["profile"], now)
+    end = (day or {}).get("day_ends_at") or 0
+    chosen = companion()
+    if (not api.configured or state["reauth"] == account(api) or end <= now
+            or chosen == moods.NONE or _debug()[0] is not mood_debug.Override.AUTO):
+        return
+    key = json.dumps(owner(api))
+    opening = _FreezeVisit(key, end)
+    if visit == opening:
+        return
+    local["today_visit"] = _Visit.OPEN
+    shown = prefs.get(FREEZE_PICTURE_KEY, {})
+    if moods.freeze_picture(chosen, moods.frozen_run(day.get("heatmap")), end, shown.get(key, 0)):
+        prefs[FREEZE_PICTURE_KEY] = {**shown, key: end}
+        local["today_visit"] = opening
+
+
+def _close_today_visit():
+    local["today_visit"] = _Visit.CLOSED
+
+
+def _open_today_visit():
+    local["today_visit"] = _Visit.OPEN
+    update_today_visit()
+
+
+def _on_visit_change(new_state, old_state):
+    # The deck browser renders during the transition, before state_did_change.
+    if new_state != "deckBrowser":
+        _close_today_visit()
+    elif old_state != "deckBrowser":
+        _open_today_visit()
 
 
 def _countdown_or_none():
@@ -647,7 +740,8 @@ def on_deck_browser(deck_browser, content):
         return
     try:
         _, days = days_for(deck_browser)
-        content.tree = today.decorate(content.tree, days, tr)
+        # The badges' inks come with them, so the pair never splits across settings.
+        content.tree = today.BADGE_INKS + today.decorate(content.tree, days, tr)
     except Exception as e:
         print("ankiquest deck status:", e)
 
@@ -826,11 +920,18 @@ def move_to_main_address(api, main):
     mw.taskman.run_in_background(lambda: there.devices() if _owns_request(_Job.MOVE, request) else None, done)
 
 
+def known_features(api):
+    """The features of the player's server from the cached /api/capabilities answer; None until it
+    is in. Reads the slot once, so the base and the features are from the same answer: uploads
+    call this off the main thread, where the slot can change between two reads."""
+    known = local["capabilities"]
+    return known[1] if known is not None and known[0] == api.base else None
+
+
 def server_has(api, feature):
     """Whether the player's server is known to name `feature` at /api/capabilities. False until
     the answer, loaded when the profile opens, is in."""
-    known = local["capabilities"]
-    return known is not None and known[0] == api.base and feature in known[1]
+    return feature in (known_features(api) or ())
 
 
 def server_celebrates_goal(api):
@@ -839,11 +940,11 @@ def server_celebrates_goal(api):
     Only a server known to lack wins leaves the goal to the add-on. Until the answer is in,
     the server is trusted: it celebrates once the reviews arrive.
     """
-    known = local["capabilities"]
-    if known is None or known[0] != api.base:
+    features = known_features(api)
+    if features is None:
         load_capabilities(api)
         return True
-    return "wins" in known[1]
+    return "wins" in features
 
 
 def celebrate(summary):
@@ -894,7 +995,7 @@ def continue_studying():
 
 
 def open_progress():
-    # Study time needs no account; History and Records say they need one.
+    # Study time needs no account; Study history and Records say they need one.
     opened = local["progress"]
     if opened is not None and opened.current():
         opened._dialog.raise_()
@@ -985,6 +1086,8 @@ def clear_account():
 
 
 def on_profile_open():
+    if mw.state == "deckBrowser" and local["today_visit"] is _Visit.CLOSED:
+        _open_today_visit()
     _close_progress()
     _clear_boards()
     _close_friends()
@@ -1002,12 +1105,14 @@ def install(module):
     local["addon"] = module
     gui_hooks.deck_browser_will_render_content.append(on_deck_browser)
     gui_hooks.webview_did_receive_js_message.append(on_js_message)
+    gui_hooks.state_will_change.append(_on_visit_change)
     gui_hooks.state_did_change.append(on_state_change)
     gui_hooks.profile_did_open.append(on_profile_open)
     gui_hooks.sync_did_finish.append(refresh_board)
     gui_hooks.top_toolbar_did_init_links.append(_toolbar_links)
     gui_hooks.top_toolbar_did_redraw.append(_refresh_toolbar)
     gui_hooks.profile_will_close.append(_close_progress)
+    gui_hooks.profile_will_close.append(_close_today_visit)
     gui_hooks.profile_will_close.append(_clear_boards)
     gui_hooks.profile_will_close.append(_close_friends)
     gui_hooks.profile_will_close.append(_clear_requests)
