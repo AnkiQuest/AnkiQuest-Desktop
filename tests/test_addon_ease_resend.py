@@ -96,9 +96,7 @@ class ResendOnce(HeldTasks):
         super().setUp()
         self.now = int(time.time() * 1000)
         self.old = self.now - 30 * DAY_MS
-        profile = self.mw.pm.profile
-        profile[self.addon.MARK_KEY] = self.now
-        profile[self.addon.BASELINE_KEY] = [self.api.base, self.api.user]
+        self.addon._upload_prefs(self.api)["through"] = self.now
         self.db.executemany(
             "insert into revlog values (?, 1, ?, 1, 5000, 1, 3)", ((self.old, 1), (self.now, 3))
         )
@@ -174,8 +172,7 @@ class ResendOnce(HeldTasks):
     def test_a_late_load_resends_on_the_next_answer_upload(self):
         # The first upload sets the cursor while the load is pending, so the uploads after each
         # answer are the only ones that follow: no resync, no profile open.
-        profile = self.mw.pm.profile
-        del profile[self.addon.MARK_KEY], profile[self.addon.BASELINE_KEY]
+        del self.addon._upload_prefs(self.api)["through"]
         self.home.local["capabilities"] = None
         self.addon.refresh(True)
         self.finish()

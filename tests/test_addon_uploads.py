@@ -87,8 +87,7 @@ class UploadQueue(HeldTasks):
 
     def test_the_queued_refresh_keeps_its_resync_and_quiet_feedback(self):
         now = int(time.time() * 1000)
-        self.mw.pm.profile[self.addon.MARK_KEY] = now
-        self.mw.pm.profile[self.addon.BASELINE_KEY] = ["https://example.test", "hill"]
+        self.addon._upload_prefs(self.api)["through"] = now
         self.db.execute("insert into revlog values (?, 1, 3, 1, 5000, 1, 3)", (now - DAY_MS,))
 
         self.addon.refresh(False)
@@ -115,8 +114,7 @@ class UploadBatches(HeldTasks):
         super().setUp()
         self.now = int(time.time() * 1000)
         self.profile = self.mw.pm.profile
-        self.profile[self.addon.MARK_KEY] = self.now
-        self.profile[self.addon.BASELINE_KEY] = [self.api.base, self.api.user]
+        self.addon._upload_prefs(self.api)["through"] = self.now
 
     def add_reviews(self, ids, ease=3):
         self.db.executemany("insert into revlog values (?, 1, ?, 1, 5000, 1, 3)", ((i, ease) for i in ids))
@@ -135,7 +133,7 @@ class UploadBatches(HeldTasks):
 
     def test_undo_sends_only_reviews_absent_from_the_revlog(self):
         present, undone = self.now - 2, self.now - 1
-        self.profile[self.addon.RECENT_KEY] = [present, undone]
+        self.addon._upload_prefs(self.api)["recent"] = [present, undone]
         self.add_reviews([present], ease=0)
 
         self.addon.refresh(False)
@@ -144,7 +142,7 @@ class UploadBatches(HeldTasks):
         self.assertEqual([undone], list(self.api.upload.call_args.args[3]))
 
     def test_a_large_drop_does_not_delete_any_reviews(self):
-        self.profile[self.addon.RECENT_KEY] = list(range(self.now - 101, self.now))
+        self.addon._upload_prefs(self.api)["recent"] = list(range(self.now - 101, self.now))
 
         self.addon.refresh(False)
         self.finish()
@@ -193,17 +191,18 @@ class UploadBatches(HeldTasks):
     def test_a_finished_upload_cannot_move_another_profiles_mark(self):
         self.add_reviews([self.now + 1])
         self.addon.refresh(False)
-        self.mw.pm.profile = {self.addon.MARK_KEY: 1}
+        other = {self.addon.UPLOADS_KEY: {self.api.base: {self.api.user: {"through": 1}}}}
+        self.mw.pm.profile = deepcopy(other)
 
         self.finish()
 
-        self.assertEqual(1, self.mw.pm.profile[self.addon.MARK_KEY])
+        self.assertEqual(other, self.mw.pm.profile)
         self.api.upload.assert_not_called()
 
     def test_switching_back_keeps_history_and_undo_for_each_account(self):
         historic = self.now - 10 * DAY_MS
         undone = self.now - 1
-        self.profile[self.addon.RECENT_KEY] = [undone]
+        self.addon._upload_prefs(self.api)["recent"] = [undone]
         self.add_reviews([historic, undone])
 
         self.api.user = "other"
@@ -248,7 +247,7 @@ class UploadBatches(HeldTasks):
     def test_reopening_only_resends_the_week_once_but_sync_still_resends(self):
         old = self.now - DAY_MS
         self.add_reviews([old])
-        self.profile[self.addon.RECENT_KEY] = [old]
+        self.addon._upload_prefs(self.api)["recent"] = [old]
         self.addon.refresh_shared_decks = Mock()
         self.addon.poll = Mock()
         self.addon.maybe_check_updates = Mock()

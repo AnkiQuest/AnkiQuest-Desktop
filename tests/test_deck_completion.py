@@ -213,7 +213,7 @@ class RefreshTests(unittest.TestCase):
         self.settings = {"url": "https://example.test", "user": "cerro", "token": "secret"}
         self.mw = SimpleNamespace(
             col=SimpleNamespace(get_config=lambda *args: 4, db=SimpleNamespace(all=self.read_rows)),
-            pm=SimpleNamespace(profile={"ankiquestUploadedThrough": 100}),
+            pm=SimpleNamespace(profile={}),
             taskman=SimpleNamespace(run_in_background=self.run_task),
             form=SimpleNamespace(menuTools=SimpleNamespace(addAction=Mock())),
             addonManager=SimpleNamespace(
@@ -229,7 +229,7 @@ class RefreshTests(unittest.TestCase):
         self.addon.ui = SimpleNamespace(settings_dialog=Mock(return_value=None), deck_dialog=Mock())
         self.addon.web = SimpleNamespace(open_page=Mock())
         self.addon.client = lambda: self.api
-        self.mw.pm.profile[self.addon.UPLOADS_KEY] = {self.api.base: {self.api.user: {"shared": ["1"]}}}
+        self.mw.pm.profile[self.addon.UPLOADS_KEY] = {self.api.base: {self.api.user: {"through": 100, "shared": ["1"]}}}
         self.addon.offset_west_min = lambda: -120
         self.decks = [{"id": "1", "name": "Spanish", "remaining": 0, "reviewed_today": 1, "day": 20000}]
         self.addon.deck_snapshots = Mock(return_value=self.decks)
@@ -426,12 +426,14 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual(calls[1].kwargs["decks"], self.decks)
 
     def test_initial_history_import_is_silent(self):
-        self.mw.pm.profile["ankiquestUploadedThrough"] = 0
+        # No cursor yet: the first upload imports the whole history.
+        del self.addon._upload_prefs(self.api)["through"]
         self.addon.refresh(False, resync=True)
         self.assertTrue(self.api.upload.call_args.args[2])
 
     def test_first_review_after_successful_empty_baseline_can_notify(self):
-        self.mw.pm.profile["ankiquestUploadedThrough"] = 0
+        # No cursor yet: the first upload imports the whole history.
+        del self.addon._upload_prefs(self.api)["through"]
         self.pending = []
         self.addon.refresh(False, resync=True)
         self.assertTrue(self.api.upload.call_args.args[2])
@@ -441,7 +443,8 @@ class RefreshTests(unittest.TestCase):
         self.assertFalse(self.api.upload.call_args.args[2])
 
     def test_successful_empty_baseline_is_scoped_to_account(self):
-        self.mw.pm.profile["ankiquestUploadedThrough"] = 0
+        # No cursor yet: the first upload imports the whole history.
+        del self.addon._upload_prefs(self.api)["through"]
         self.pending = []
         self.addon.refresh(False, resync=True)
         self.api.user = "other-player"

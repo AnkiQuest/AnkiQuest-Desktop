@@ -45,11 +45,6 @@ from .client import (
 from .deck_completion import deck_snapshots, study_day
 from . import copies_ui, countdowns, countdowns_ui, deck_names, ease_resend, help_ui, mood_debug_ui, preferences, preview, review_offsets, rwkv_stats, settings_sync
 
-MARK_KEY = "ankiquestUploadedThrough"
-RECENT_KEY = "ankiquestRecentUploads"
-BASELINE_KEY = "ankiquestBaselineAccount"
-RESYNC_DAY_KEY = "ankiquestResyncedDays"
-SHARED_KEY = "ankiquestSharedDecks"
 UPLOADS_KEY = "ankiquestUploadsByAccount"
 ORDER_KEY = "ankiquestLastOrder"
 ORDER_WEEK_KEY = "ankiquestLastOrderWeek"
@@ -322,24 +317,7 @@ def refresh(show_feedback, resync=False):
 
 
 def _upload_prefs(api):
-    prefs = mw.pm.profile
-    accounts = prefs.setdefault(UPLOADS_KEY, {})
-
-    # Move the old single cursor to its recorded account. Builds before account
-    # tracking used the profile's configured account. Deck sharing is refetched.
-    keys = {MARK_KEY: "through", RECENT_KEY: "recent", preferences.LAST_UPLOAD_KEY: "last_upload"}
-    if any(key in prefs for key in keys):
-        baseline = prefs.pop(BASELINE_KEY, None)
-        base, user = baseline or (api.base, api.user)
-        record = accounts.setdefault(base, {}).setdefault(user, {})
-        for key, field in keys.items():
-            if key in prefs:
-                value = prefs.pop(key)
-                if key != MARK_KEY or value or baseline:
-                    record.setdefault(field, value)
-    for base, user, day in prefs.pop(RESYNC_DAY_KEY, []):
-        accounts.setdefault(base, {}).setdefault(user, {}).setdefault("resynced_day", day)
-    prefs.pop(SHARED_KEY, None)
+    accounts = mw.pm.profile.setdefault(UPLOADS_KEY, {})
     return accounts.setdefault(api.base, {}).setdefault(api.user, {})
 
 
