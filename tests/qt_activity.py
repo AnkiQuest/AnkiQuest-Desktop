@@ -3,6 +3,8 @@ from concurrent.futures import Future
 from copy import deepcopy
 import gc
 from http import HTTPStatus
+import json
+from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
 
@@ -12,6 +14,7 @@ from qt_support import app, finish, main_window
 
 ui = load_in_package("activity_qt", "inbox_ui")
 client = load_in_package("activity_qt", "client")
+EXAMPLES = Path(__file__).resolve().parents[1] / "tests/api-examples"
 
 
 class Activity(unittest.TestCase):
@@ -91,6 +94,16 @@ class Activity(unittest.TestCase):
         self.assertIn(share["body"], [label.text() for label in with_note])
         self.assertEqual([label.text() for label in with_note if label is not shown],
                          [label.text() for label in without_note])
+
+    def test_the_recorded_share_shows_the_senders_note(self):
+        # The recipient's activity as the server records it (activity_share_note.json).
+        self.page = json.loads((EXAMPLES / "activity_share_note.json").read_text("utf-8"))
+        self.dialog.reload()
+        self.finish()
+
+        note = self.page["items"][0]["note"]
+        labels = [label.text() for label in self.dialog.findChildren(QLabel)]
+        self.assertEqual(1, labels.count(note))
 
     def test_a_received_note_cannot_appear_after_switching_accounts(self):
         self.page["items"] = [{"id": 4, "kind": "share", "sender": "ana", "note": "Just for you"}]
