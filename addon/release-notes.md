@@ -20,11 +20,13 @@ The AnkiQuest add-on for Anki: streaks, friends, leaderboards and moments, on th
 
 **Conquered cards.** Conquest details count learning days, as on Android. A lapse counts only when you pressed Again: the add-on sends your review history once more, with the button pressed, to a server that stores it.
 
-**Sign-in.** Accounts with two-factor authentication ask for the authenticator or recovery code after the password; set it up on the website. Players signed in with a token from the server's configuration are asked to set a password. New accounts use ankiquest.org; saved accounts on the old address move there by themselves.
+**Sign-in.** Accounts with two-factor authentication ask for the authenticator or recovery code after the password; set it up on the website. Players signed in with a token from the server's configuration are asked to set a password. New accounts use ankiquest.org.
 
 **Notifications.** Streak warnings wait until your quiet hours end, with the same checks as on Android.
 
 **Rate and report.** Tools → AnkiQuest ends with Rate AnkiQuest (on AnkiWeb or GitHub), AnkiQuest changelog, which shows these notes, and Report a bug. Settings credits Shigeyuki for Anki-tan.
+
+**Server.** This version needs the current AnkiQuest server. An older server shows "Update your AnkiQuest server" instead of leaving features out.
 
 **Anki 24.11.** This version needs Anki 24.11 or newer. On Anki 23.10, the GitHub updater continues to serve [addon-15](https://github.com/AnkiQuest/AnkiQuest-Desktop/releases/tag/addon-15).
 

@@ -3,8 +3,7 @@
 An upload's `clock` says where the player is when it is sent. A review answered after a
 time-zone change but uploaded later (Anki was offline, or a daylight-saving change fell
 in between) would otherwise be read on the old clock. The server takes an optional
-`offset_west_min` on each review row for that ("review_offsets" in /api/capabilities;
-older servers ignore it), so the add-on remembers the offset of every answer it sees,
+`offset_west_min` on each review row for that, so the add-on remembers the offset of every answer it sees,
 keyed by revlog id, and stamps only those rows. Rows that reached the collection through
 AnkiWeb from another device are never in the journal and go up unstamped.
 

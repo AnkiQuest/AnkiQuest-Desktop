@@ -341,7 +341,6 @@ def board_window_screen(size):
     def draw():
         mw = main_window()
         found = api(Server())
-        found.server_info = Mock(return_value=(frozenset({"global_leaderboard_hide"}), None))
         addon = SimpleNamespace(mw=mw, client=lambda: found)
         pictures = SimpleNamespace(_get=Mock(return_value=None), _load=Mock())
         board_data._remember(mw.pm.profile, found, board_data._Query("week", "global"))

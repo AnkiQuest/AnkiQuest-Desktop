@@ -1,16 +1,11 @@
 """One resend of the whole review history with the answer button (`ease`), so a server that
-counts a lapse by the button corrects the reviews it stored without one.
-
-The resend goes only to a server that names FEATURE at /api/capabilities: an older server
-drops the button, and resending to it would use up the one resend. The state is kept per
+counts a lapse by the button corrects the reviews it stored without one. The state is kept per
 server account with the upload cursor."""
 
 from enum import Enum
 
 from .client import MAX_PENDING
 
-# The capability of a server that stores the button of each review.
-FEATURE = "review_ease"
 # Where the state is kept in an account's upload record.
 KEY = "ease_resend"
 
@@ -20,15 +15,10 @@ class Resend(Enum):
 
     # Every review this server has from here came with the button.
     NOT_NEEDED = "not_needed"
-    # Owed: earlier uploads left the button out, or the server could not store it yet.
+    # Owed: earlier uploads left the button out.
     PENDING = "pending"
     # An upload that resends the history is running.
     SENDING = "sending"
-    # Owed, and the features were not loaded yet: the next upload of any kind checks again, so a
-    # late load needs no resync or profile open.
-    WAITING = "waiting"
-    # An upload that checks a waiting resend again is running.
-    RETRYING = "retrying"
     # The whole history was resent with the button.
     DONE = "done"
 
@@ -45,10 +35,6 @@ class Reach(Enum):
 class Check(Enum):
     """What an upload that owed the resend found."""
 
-    # The server's features are not loaded yet.
-    UNKNOWN = "unknown"
-    # The server does not store the button yet.
-    UNSUPPORTED = "unsupported"
     # The upload itself sent the whole history with the button.
     COVERED = "covered"
     # The upload resent the whole history.
@@ -67,9 +53,7 @@ def load(saved):
 
 
 def due(resend, reach):
-    """Whether an upload checks the resend. A waiting one goes with any upload."""
-    if resend is Resend.WAITING:
-        return True
+    """Whether an upload checks the resend."""
     return resend is Resend.PENDING and reach is Reach.BACK
 
 
@@ -81,21 +65,17 @@ def start(resend):
     """An upload that may resend begins."""
     if resend is Resend.PENDING:
         return Resend.SENDING
-    if resend is Resend.WAITING:
-        return Resend.RETRYING
     return resend
 
 
 def finish(resend, check):
     """The upload that began with `start` was accepted."""
-    if resend not in (Resend.SENDING, Resend.RETRYING):
+    if resend is not Resend.SENDING:
         return resend
     if check is Check.RESENT:
         return Resend.DONE
     if check is Check.COVERED:
         return Resend.NOT_NEEDED
-    if check is Check.UNKNOWN:
-        return Resend.WAITING
     return Resend.PENDING
 
 
@@ -103,8 +83,6 @@ def fail(resend):
     """The upload that began with `start` failed or was cut short."""
     if resend is Resend.SENDING:
         return Resend.PENDING
-    if resend is Resend.RETRYING:
-        return Resend.WAITING
     return resend
 
 

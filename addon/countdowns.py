@@ -9,7 +9,6 @@ from datetime import datetime, timedelta
 from enum import Enum
 import re
 
-FEATURE = "countdowns"
 CONFIG_KEY = "countdowns"
 
 MAX_EVENTS = 20

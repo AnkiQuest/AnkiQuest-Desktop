@@ -17,8 +17,8 @@ NOW_MS = 1793183400000
 class SettingsServer(FakeApi):
     """A server that keeps settings as the real one does: the newer change wins, ties keep it."""
 
-    def __init__(self, features=(settings_sync.FEATURE,), stored=None):
-        super().__init__(features=features)
+    def __init__(self, stored=None):
+        super().__init__()
         self.stored = dict(stored or {})
 
     def _request(self, path, body=None, method=None):
@@ -75,11 +75,6 @@ class LocalChanges(unittest.TestCase):
 
 
 class Runs(unittest.TestCase):
-    def test_a_server_without_the_feature_is_left_alone(self):
-        api = SettingsServer(features=())
-        self.assertIsNone(settings_sync.run(api, {"notify_rank": False}))
-        self.assertEqual([], api.sent)
-
     def test_newer_remote_values_apply_and_newer_local_ones_are_sent(self):
         api = SettingsServer(stored={
             "notify_rank": {"value": False, "updated_at": NOW_MS - 10},
@@ -132,7 +127,6 @@ class AddonSync(unittest.TestCase):
     def use_server(self, **stored):
         server = SettingsServer(stored=stored)
         server.user = self.api.user
-        self.api.capabilities = server.capabilities
         self.api._request = server._request
         self.addon.redraw = Mock()
         return server
@@ -212,7 +206,7 @@ class AddonSync(unittest.TestCase):
         self.assertNotIn("review_heatmap", self.settings)
 
     def test_a_failed_sync_leaves_settings_alone(self):
-        self.api.capabilities = Mock(side_effect=OSError("offline"))
+        self.api._request = Mock(side_effect=OSError("offline"))
         self.addon.redraw = Mock()
         with patch("builtins.print"):
             self.addon.sync_settings()
@@ -233,10 +227,8 @@ class SignedOutCountdowns(unittest.TestCase):
 
     def setUp(self):
         self.setUp_addon()
-        self.server = SettingsServer(features=(settings_sync.FEATURE, "countdowns"),
-                                     stored={"countdowns": {"value": [self.EXAM], "updated_at": NOW_MS - 5}})
+        self.server = SettingsServer(stored={"countdowns": {"value": [self.EXAM], "updated_at": NOW_MS - 5}})
         self.server.user = self.api.user
-        self.api.capabilities = self.server.capabilities
         self.api._request = self.server._request
         self.addon.redraw = Mock()
         self.addon.tooltip = Mock()
@@ -271,19 +263,11 @@ class SignedOutCountdowns(unittest.TestCase):
 
     def test_a_failed_sync_offers_nothing_yet(self):
         # The account's list is not known, so adding to it could replace the server's list.
-        self.api.capabilities = Mock(side_effect=OSError("offline"))
+        self.api._request = Mock(side_effect=OSError("offline"))
         with patch("builtins.print"):
             self.addon.sync_settings()
 
         self.ask.assert_not_called()
-        self.assertIs(self.addon._CountdownOffer.AFTER_SYNC, self.addon.state["countdown_offer"])
-
-    def test_the_offer_waits_until_countdowns_can_sync(self):
-        self.api.capabilities = Mock(return_value={settings_sync.FEATURE})
-        self.addon.sync_settings()
-
-        self.ask.assert_not_called()
-        self.assertEqual([self.DRIVING], self.device())
         self.assertIs(self.addon._CountdownOffer.AFTER_SYNC, self.addon.state["countdown_offer"])
 
     def test_nothing_to_add_offers_nothing(self):

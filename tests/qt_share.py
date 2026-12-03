@@ -24,7 +24,7 @@ if os.environ.get("ANKIQUEST_QT_FONT"):
         if fallback:
             QFontDatabase.addApplicationFont(fallback)
 ui = load_in_package("share_qt", "moment_share_ui")
-OUTDATED = load_in_package("share_qt", "client").OUTDATED
+client = load_in_package("share_qt", "client")
 ui.tr = ui.share_ui.tr = lambda text: text
 picture = load_in_package("share_picture_qt", "share_picture")
 STREAKS = json.loads((Path(__file__).parent / "fixtures/streak_moods.json").read_text("utf-8"))
@@ -36,7 +36,6 @@ class ShareWindow(unittest.TestCase):
                                    ({"deck": {"id": "7", "name": "My Japanese"}}, "share_deck_moment")):
             with self.subTest(feature=feature):
                 self.win = dict(reference, title="My study moment", body="A completed session.")
-                self.features.add(feature)
                 self.requests.clear()
                 self.delivered.clear()
                 window = self.open()
@@ -60,9 +59,8 @@ class ShareWindow(unittest.TestCase):
         self.parent.pm = SimpleNamespace(profile={})
         self.tasks, self.requests, self.delivered, self.windows = [], [], {}, []
         self.defer = False
-        self.features = {"share_moments", "share_undo_send"}
         self.api = SimpleNamespace(base="https://quest.test", user="hill", token="test-token",
-                                   capabilities=lambda: self.features, _request=self.request)
+                                   _request=self.request)
         self.current = self.api
         self.social = {"friends": [{"user": "ana", "display": "Ana"}, {"user": "cerro", "display": "Cerro"}],
                        "groups": [{"id": 3, "name": "Solo", "members": [{"user": "hill"}]},
@@ -89,6 +87,8 @@ class ShareWindow(unittest.TestCase):
     def request(self, path, body=None, method=None):
         self.requests.append((path, body, method))
         if path.startswith("/api/social/"):
+            if isinstance(self.social, Exception):
+                raise self.social
             return deepcopy(self.social)
         if method == "DELETE":
             stamp = int(path.split("?until=")[1]) if "?until=" in path else None
@@ -184,7 +184,6 @@ class ShareWindow(unittest.TestCase):
         self._two_sends()
 
     def test_place_picker_and_undo(self):
-        self.features.add("share_place")
         self.win = {"place": 2, "title": "Second place", "body": "A good study week"}
         window = self.open()
         self.assertIs(window._phase, ui._Phase.READY)
@@ -204,35 +203,13 @@ class ShareWindow(unittest.TestCase):
                                current_client=lambda: self.current, run=self.run_task)
 
     def test_place_routing(self):
-        # Without share_place the server is older than the add-on; nothing goes out the old way.
         sharing = self.place_sharing()
         local = Mock()
         with patch.object(ui.share_ui, "win_dialog") as opened:
-            ui.share_ui._route(sharing, local)
-            opened.assert_not_called()
-            sharing.status.setText.assert_called_once_with(OUTDATED)
-            self.features.add("share_place")
             ui.share_ui._route(sharing, local)
             opened.assert_called_once()
             opened.return_value.show.assert_called_once()
         local.assert_not_called()
-
-    def test_place_routing_says_why_when_capabilities_fail(self):
-        def offline():
-            raise OSError("offline")
-
-        self.api.capabilities = offline
-        sharing = self.place_sharing()
-        local = Mock()
-        with patch.object(ui.share_ui, "win_dialog") as opened:
-            ui.share_ui._route(sharing, local)
-        local.assert_not_called()
-        opened.assert_not_called()
-        sharing.status.setText.assert_called_once_with("Couldn't share it (offline).")
-
-    def test_stale_capabilities_do_not_retract_the_first_send(self):
-        self.features = {"share_moments"}
-        self._two_sends()
 
     def test_failed_undo_keeps_the_send_and_can_retry(self):
         window = self.open()
@@ -273,7 +250,7 @@ class ShareWindow(unittest.TestCase):
         self.assertEqual({}, self.delivered)
         self.assertEqual({}, self.parent.pm.profile)
 
-    def test_late_capabilities_do_not_cross_profiles_or_closed_windows(self):
+    def test_late_recipients_do_not_cross_profiles_or_closed_windows(self):
         self.defer = True
         window = self.open()
         self.parent.pm.profile = {}
@@ -309,11 +286,11 @@ class ShareWindow(unittest.TestCase):
         self.assertIn("Study with me on AnkiQuest", app.clipboard().text())
 
     def test_an_older_server_asks_for_an_update(self):
-        self.features = set()
+        # A server without the share endpoints answers 404.
+        self.social = client.ServerError(404, None)
         window = self.open()
         self.assertIs(window._phase, ui._Phase.ERROR)
-        self.assertEqual([], self.requests)
-        self.assertEqual(OUTDATED, window._status.text())
+        self.assertEqual(client.OUTDATED, window._status.text())
 
     def test_a_win_without_a_reference_shows_only_the_exports(self):
         self.win = {"title": "Level 4!", "body": "", "kind": "level"}

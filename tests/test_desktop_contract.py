@@ -36,20 +36,21 @@ class Contracts(unittest.TestCase):
         route = path + ("?" + query if query else "")
         verb = method or ("POST" if data is not None else "GET")
         self.sent.append((verb, route, json.loads(data) if data is not None else None))
-        if path != "/api/capabilities":
-            self.assertEqual("Bearer example-token", headers["Authorization"])
-            self.assertEqual("de", headers["Accept-Language"])
+        self.assertEqual("Bearer example-token", headers["Authorization"])
+        self.assertEqual("de", headers["Accept-Language"])
         response = BytesIO((EXAMPLES / (self.routes[verb, route] + ".json")).read_bytes())
         response.status = HTTPStatus.OK
         response.headers = self.headers
         return response
 
-    def test_a_server_without_capabilities_is_outdated(self):
-        # Every supported server answers /api/capabilities; a 404 is an error, not "no features".
+    def test_a_server_without_an_endpoint_asks_for_an_update(self):
+        # The add-on needs the current server; an endpoint it lacks answers 404.
         missing = client.ServerError(HTTPStatus.NOT_FOUND, None)
         with patch.object(client, "open_url", side_effect=missing):
-            with self.assertRaises(client.ServerError):
-                self.api.server_info()
+            with self.assertRaises(client.ServerError) as raised:
+                moment_share._load(self.api, {"place": 2}, [])
+        self.assertTrue(client.outdated(raised.exception))
+        self.assertEqual(client.OUTDATED, inbox.failure("Couldn't load it (%s).", raised.exception))
 
     def test_profile_and_upload_produce_the_same_confirmed_day(self):
         self.routes = {("GET", "/api/profile/hill"): "profile", ("POST", "/api/reviews/hill"): "upload"}
@@ -86,7 +87,7 @@ class Contracts(unittest.TestCase):
             with self.subTest(example=name):
                 self.routes = {("GET", "/api/leaderboard?period=%s&scope=%s" % (period, scope)): name}
                 rows = self.api.leaderboard(period, scope)
-                found = boards._Board(boards._Query(period, scope), rows, [], False)
+                found = boards._Board(boards._Query(period, scope), rows, [])
                 ranked = boards._rows(found, player)
                 self.assertEqual(first_xp, ranked[0][1]["xp"])
                 self.assertTrue(any(mine for _, _, mine in ranked))
@@ -141,9 +142,8 @@ class Contracts(unittest.TestCase):
         self.assertEqual({"action": "hide", "user": "ana"}, self.sent[-1][2])
         self.assertEqual(saved, boards._hidden(self.api))
 
-    def test_goal_decks_and_capabilities_enable_the_expected_controls(self):
-        self.routes = {("GET", "/api/goal/hill"): "goal", ("GET", "/api/decks/hill"): "decks",
-                       ("GET", "/api/capabilities"): "capabilities"}
+    def test_goal_and_decks_enable_the_expected_controls(self):
+        self.routes = {("GET", "/api/goal/hill"): "goal", ("GET", "/api/decks/hill"): "decks"}
         plan = goals.plan(goals.fetch(self.api), 20754)
         self.assertTrue(plan.chosen)
         self.assertEqual(goals.Plan(goals.BACKLOG, 14, 20754, True), plan)
@@ -151,9 +151,6 @@ class Contracts(unittest.TestCase):
         self.assertTrue(settings["global_leaderboard"])
         self.assertEqual(["cerro", "friend"], [person["user"] for person in settings["recipients"]])
         self.assertEqual([], self.api.shared_decks())
-        features, address = self.api.server_info()
-        self.assertTrue({"activity", "wins", "global_leaderboard_hide"}.issubset(features))
-        self.assertEqual("https://anki.example.test", address)
 
     def test_conquest_label_stats_and_undo_match_the_server(self):
         at = 1793097000000
@@ -169,7 +166,7 @@ class Contracts(unittest.TestCase):
         self.assertEqual({"retracted": 0}, conquests._undo(self.api, at))
 
     def test_moment_recipients_and_send_specific_undo_use_recorded_contracts(self):
-        self.routes = {("GET", "/api/capabilities"): "capabilities", ("GET", "/api/social/hill"): "social",
+        self.routes = {("GET", "/api/social/hill"): "social",
                        ("POST", "/api/share/hill"): "share_moment",
                        ("DELETE", "/api/share/hill/6?until=1793269800000"): "share_undo_send"}
         win = {"win": 6, "title": "Anki-tan unlocked", "body": "A 66-day streak.", "kind": "companion_unlocked"}
