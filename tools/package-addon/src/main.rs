@@ -1,10 +1,10 @@
 //! Builds the add-on archive for PR checks, GitHub releases and AnkiWeb:
 //! `cargo run --manifest-path tools/package-addon/Cargo.toml --
 //! --output <file> [--ankiweb] [--updates github|none] [--ref <ref>]
-//! [--metadata <file>]`, `-- art` for the pictures alone, `-- rules`
-//! for the shared rules' module alone, or `-- server-data [--from
-//! <AnkiQuest-Server checkout>]` for the server data the tests read
-//! (see `server`).
+//! [--metadata <file>]`, `-- art` for the pictures and `poses.json` alone,
+//! `-- rules` for the shared rules' module alone, or
+//! `-- server-data [--from <AnkiQuest-Server checkout>]` for the server
+//! data the tests read (see `server`).
 //!
 //! The archive is reproducible: the same commit and channel always give
 //! the same bytes. The GitHub and AnkiWeb builds differ only in the

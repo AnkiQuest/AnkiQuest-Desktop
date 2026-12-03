@@ -10,7 +10,7 @@ from addon_loader import load_in_package
 day_verdict = load_in_package("aq_day_verdict", "day_verdict")
 native_rules = load_in_package("aq_day_verdict", "native_rules")
 
-# Shared rules, including observed study, pinned by tests/ankiquest-server.sha.
+# Shared rules, including observed study, from AnkiQuest-Server master.
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "day_verdicts.json"
 
 

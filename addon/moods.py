@@ -6,9 +6,16 @@ tests/fixtures/streak_moods.json. `mood` picks the encouraging line from that st
 first, then from the collection's due cards, as the phone's AnkiquestAki.message does.
 """
 
+from dataclasses import dataclass
 from enum import Enum, auto
+import json
+from pathlib import Path
+from typing import Optional
 
 WELCOME, REVIEW, CELEBRATE, STREAK, FREEZE, WINNER = "welcome", "review", "celebrate", "streak", "freeze", "winner"
+# The greeting, streak mood and pose all use the id "freeze" in their own mappings.
+FREEZE_USED = "freeze_used"
+FREEZE_POSE = "freeze"
 
 MOODS = (WELCOME, REVIEW, CELEBRATE, STREAK, FREEZE, WINNER)
 
@@ -38,20 +45,38 @@ STUDIED, PROTECTED, SHORT, PENDING, UNKNOWN = "studied", "protected", "short", "
 _DAY_STATES = {"met": STUDIED, "unverified": STUDIED, "syncing": STUDIED, "protected": PROTECTED, "pending": PENDING}
 
 # Aki's streak moods, as the phone names them.
-STREAK_MOODS = ("unknown", "asleep", "sad", "frozen_1", "frozen_2", "frozen_3", "thawing", "hopeful", "almost", "fire")
-(MOOD_UNKNOWN, ASLEEP, SAD, FROZEN_1, FROZEN_2, FROZEN_3, THAWING, HOPEFUL, ALMOST, FIRE) = STREAK_MOODS
+MOOD_UNKNOWN, ASLEEP, SAD = "unknown", "asleep", "sad"
+MOOD_FREEZE = "freeze"
+FROZEN_1, FROZEN_2, FROZEN_3 = "frozen_1", "frozen_2", "frozen_3"
+THAWING, HOPEFUL, ALMOST, FIRE = "thawing", "hopeful", "almost", "fire"
+NEGLECTED, ABANDONED, DEAD = "neglected", "abandoned", "dead"
+STREAK_MOODS = (MOOD_UNKNOWN, ASLEEP, SAD, MOOD_FREEZE, FROZEN_1, FROZEN_2, FROZEN_3, THAWING, HOPEFUL, ALMOST, FIRE,
+                NEGLECTED, ABANDONED, DEAD)
 
 MINUTE_MS = 60_000
 _PERCENT = 100
 
-# The moods a freeze kept the streak in.
-_FROZEN = (FROZEN_1, FROZEN_2, FROZEN_3)
+DEFAULT_THRESHOLDS = {
+    "hopeful_reviews": 1,
+    "frozen_2_days": 2,
+    "frozen_3_days": 3,
+    "hot_days": 7,
+    "blazing_days": 30,
+    "legend_days": 100,
+    "freeze_window_minutes": 120,
+    "neglected_days": 2,
+    "abandoned_days": 7,
+    "dead_days": 30,
+}
+_AWAY_LEVELS = (("dead_days", DEAD), ("abandoned_days", ABANDONED), ("neglected_days", NEGLECTED))
+_FREEZE_MOODS = (MOOD_FREEZE, FROZEN_1, FROZEN_2, FROZEN_3)
 
 # The companion tab's line for each mood, saying why; `%d` is the streak.
 MOOD_LINES = {
     MOOD_UNKNOWN: "Waiting for today’s study to sync.",
     ASLEEP: "Asleep: study a card to start a streak.",
     SAD: "Sad: your %d-day streak is waiting for today’s study.",
+    MOOD_FREEZE: "A freeze is protecting your streak.",
     FROZEN_1: "Frozen: a freeze kept your streak. Study today to thaw.",
     FROZEN_2: "Frozen for 2 days: study today to thaw.",
     FROZEN_3: "Frozen for 3 days or more: study today to thaw.",
@@ -59,10 +84,13 @@ MOOD_LINES = {
     HOPEFUL: "Hopeful: a little more study and today counts.",
     ALMOST: "Almost: a few more minutes and today counts.",
     FIRE: "On fire: today counts for your %d-day streak.",
+    NEGLECTED: "Your companion has been waiting a few days.",
+    ABANDONED: "Your companion has been waiting a week or more.",
+    DEAD: "Your companion has been waiting a month or more.",
 }
 
 # A counted day's pose by heat: the first streak length each pose starts at, hottest first.
-HEAT = ((100, "aki_streak_legend"), (30, "aki_streak_blazing"), (7, "aki_streak_hot"), (1, "aki_streak"))
+HEAT = (("legend_days", "aki_streak_legend"), ("blazing_days", "aki_streak_blazing"), ("hot_days", "aki_streak_hot"))
 
 
 class Flame(Enum):
@@ -81,9 +109,13 @@ class Flame(Enum):
 _FLAMES = {
     MOOD_UNKNOWN: Flame.NONE,
     ASLEEP: Flame.NONE,
+    NEGLECTED: Flame.NONE,
+    ABANDONED: Flame.NONE,
+    DEAD: Flame.NONE,
     SAD: Flame.UNLIT,
     HOPEFUL: Flame.UNLIT,
     ALMOST: Flame.UNLIT,
+    MOOD_FREEZE: Flame.ICY,
     FROZEN_1: Flame.ICY,
     FROZEN_2: Flame.ICY,
     FROZEN_3: Flame.ICY,
@@ -96,6 +128,16 @@ class Goal(Enum):
     """Whether today's daily goal is reached."""
     OPEN = auto()
     REACHED = auto()
+
+
+@dataclass(frozen=True)
+class History:
+    """The frozen run, days away and freeze supply for the study day being shown."""
+
+    frozen_days: int = 0
+    days_away: int = 0
+    freezes: int = 0
+    day_left_ms: Optional[int] = None
 
 
 class Stage(Enum):
@@ -130,31 +172,66 @@ NAMES = {AKI: "Aki", ANKILOPE_ID: "Ankilope", COW: "Bluma", ANKI_TAN: "Anki-tan"
 # The Aki poses each picker card previews, in the phone's order: face, fire, sad.
 PREVIEW_POSES = ("aki_face", "aki_streak", "aki_sad")
 
-# How far the cow's art is hue-rotated, as CSS hue-rotate() turns it; see `art_owner`.
-COW_HUE_DEGREES = 250
+# The poses AnkiQuest-Art's poses.json names, unpacked beside the code from the pinned release
+# by the `-- art` step (tools/package-addon, `art`): the core poses every companion has, the pose
+# each extension or picture falls back to where a companion has no art for it, and the core pose a companion
+# shows for a core pose it has no master for yet.
 
-# The poses tests/fixtures/companion_poses.json names: the core poses every companion has, and
-# the pose each extension falls back to where a companion has no art for it.
-CORE_POSES = ("face", "asleep", "happy", "streak", "sad", "hopeful", "frozen", "neglected")
-POSE_FALLBACKS = {
-    "streak_hot": "streak",
-    "streak_blazing": "streak_hot",
-    "streak_legend": "streak_blazing",
-    "streak_milestone": "streak_legend",
-    "frozen_2": "frozen",
-    "frozen_3": "frozen_2",
-    "welcome": "happy",
-    "review": "happy",
-    "hurt": "sad",
-    "abandoned": "neglected",
-    "dead": "neglected",
-    "leech_defeated": "happy",
-    "winner": "happy",
+
+def read_poses(art):
+    """The core poses, extension and picture fallbacks, and the core fallbacks, as Art's `poses.json`
+    names them. Only pose names and name-to-name
+    maps parse: anything else Art might write raises."""
+    poses = json.loads(art)
+    core = poses.get("core")
+    if not isinstance(core, list) or not all(isinstance(pose, str) for pose in core):
+        raise ValueError("Art's poses.json names no core poses")
+    for field in ("extensions", "pictures", "core_fallbacks"):
+        names = poses.get(field)
+        if not isinstance(names, dict) or not all(
+            isinstance(pose, str) and isinstance(shown, str) for pose, shown in names.items()
+        ):
+            raise ValueError("Art's poses.json names no %s" % field)
+    return (tuple(core), {**poses["extensions"], **poses["pictures"]}, poses["core_fallbacks"])
+
+
+# How a checkout unpacks the pictures and poses.json from the pinned AnkiQuest-Art release.
+FETCH = "cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- art"
+
+try:
+    _POSES_TEXT = Path(__file__).with_name("poses.json").read_text("utf-8")
+except FileNotFoundError as error:
+    raise RuntimeError("Fetch the companion pictures first: " + FETCH) from error
+CORE_POSES, POSE_FALLBACKS, CORE_FALLBACKS = read_poses(_POSES_TEXT)
+
+# The pose each moment, share-card and notification picture shows where a companion has no
+# picture of its own, as poses.json `pictures` says. Only Aki has these scenes in the add-on.
+PICTURE_FALLBACKS = {
+    "achievement": "happy",
+    "at_risk": "sad",
+    "backlog": "sad",
+    "challenge": "hopeful",
+    "challenge_lost": "sad",
+    "challenge_won": "winner",
+    "comeback": "welcome",
+    "deck_conquered": "happy",
+    "freeze": "frozen",
+    "freeze_used": "frozen",
+    "goal": "happy",
+    "level_up": "happy",
+    "minimum": "review",
+    "nudge": "hopeful",
+    "place_1": "winner",
+    "place_2": "happy",
+    "place_3": "happy",
 }
 
-# The core pose a companion shows for a core pose it has no master for yet, as AnkiQuest-Art's
-# poses.json `core_fallbacks` says.
-CORE_FALLBACKS = {"happy": "hopeful", "streak": "hopeful"}
+# Aki's pictures are `aki_<pose or picture>`.
+_AKI_PREFIX = "aki_"
+
+# The pose an Aki picture shows that neither the pose list nor `PICTURE_FALLBACKS` names, such
+# as one a newer server sends: a full-body pose, never the face.
+_UNKNOWN_PICTURE_POSE = "happy"
 
 # The pose each of Aki's pictures shows, so that other companions show theirs.
 _AKI_PICTURES = {
@@ -169,9 +246,9 @@ _AKI_PICTURES = {
     "aki_at_risk": "sad",
     "aki_sad": "sad",
     "aki_hopeful": "hopeful",
-    "aki_freeze_used": "frozen",
+    "aki_freeze_used": FREEZE_USED,
     "aki_frozen": "frozen",
-    "aki_freeze": "frozen_2",
+    "aki_freeze": FREEZE_POSE,
     "aki_neglected": "neglected",
     "aki_welcome": "welcome",
     "aki_review": "review",
@@ -184,6 +261,10 @@ _MOOD_POSE_NAMES = {
     MOOD_UNKNOWN: "face",
     ASLEEP: "asleep",
     SAD: "sad",
+    MOOD_FREEZE: FREEZE_POSE,
+    NEGLECTED: NEGLECTED,
+    ABANDONED: ABANDONED,
+    DEAD: DEAD,
     FROZEN_1: "frozen",
     FROZEN_2: "frozen_2",
     FROZEN_3: "frozen_3",
@@ -206,42 +287,56 @@ AKI_POSES = {
     "sad": "aki_sad",
     "hopeful": "aki_hopeful",
     "frozen": "aki_frozen",
+    FREEZE_POSE: "aki_freeze",
+    FREEZE_USED: "aki_freeze_used",
     "neglected": "aki_neglected",
 }
 
-# Ankilope's art for each pose she has, as the phone's AnkiquestCompanion maps them. On fire she
-# studies until her on-fire art exists.
+# Ankilope's art for each pose she has, as the phone's AnkiquestCompanion maps them.
 ANKILOPE = {
     "face": "ankilope_face",
     "asleep": "ankilope_asleep",
     "happy": "ankilope_celebrate",
-    "streak": "ankilope_study",
+    "streak": "ankilope_streak",
     "sad": "ankilope_sad",
     "hopeful": "ankilope_hopeful",
     "frozen": "ankilope_frozen",
+    FREEZE_USED: "ankilope_freeze_used",
     "neglected": "ankilope_neglected",
     "welcome": "ankilope_welcome",
     "review": "ankilope_study",
 }
 
-# Anki-tan's art for each pose she has a master for in AnkiQuest-Art. Her happy and streak poses
-# are not drawn yet (AnkiQuest-Server#57): they show hopeful (`CORE_FALLBACKS`), and so do the
-# extensions that end in them (welcome, review, winner and the streak tiers).
+# Bluma's art for each pose she has: her core poses, exported as `bluma_*`.
+BLUMA_POSES = {
+    "face": "bluma_face",
+    "asleep": "bluma_asleep",
+    "happy": "bluma_happy",
+    "streak": "bluma_streak",
+    "sad": "bluma_sad",
+    "hopeful": "bluma_hopeful",
+    "frozen": "bluma_frozen",
+    "neglected": "bluma_neglected",
+}
+
+# Anki-tan's art for each pose she has, as the pinned AnkiQuest-Art release exports it. Her face is
+# a headshot and every other pose full body; welcome shows her hopeful master, as Art's manifest
+# names it. Her other extensions fall back until they are drawn (AnkiQuest-Server#57).
 ANKI_TAN_POSES = {
     "face": "anki_tan_face",
     "asleep": "anki_tan_asleep",
+    "happy": "anki_tan_happy",
+    "streak": "anki_tan_streak",
     "sad": "anki_tan_sad",
     "hopeful": "anki_tan_hopeful",
     "frozen": "anki_tan_frozen",
+    FREEZE_USED: "anki_tan_freeze_used",
     "neglected": "anki_tan_neglected",
+    "welcome": "anki_tan_hopeful",
 }
 
-# Each companion's art by pose, by whose art draws it (`art_owner`).
-_POSES = {AKI: AKI_POSES, ANKILOPE_ID: ANKILOPE, ANKI_TAN: ANKI_TAN_POSES}
-
-# The picture a companion shows for Aki's scenes it has no art for: Ankilope studies, Anki-tan
-# shows her face.
-_SCENES = {ANKILOPE_ID: "ankilope_study", ANKI_TAN: "anki_tan_face"}
+# Each companion's art by pose.
+_POSES = {AKI: AKI_POSES, ANKILOPE_ID: ANKILOPE, COW: BLUMA_POSES, ANKI_TAN: ANKI_TAN_POSES}
 
 
 def current(profile, now_ms):
@@ -265,7 +360,7 @@ def mood(chosen, decks_due, focus_due, profile, now_ms):
     # A streak waiting for today, or kept by a freeze, comes before anything about the decks.
     if chosen == SAD:
         return WAITING
-    if chosen in _FROZEN:
+    if chosen in _FREEZE_MOODS:
         return FREEZE
 
     # Otherwise the decks decide: all done after real study, or cards still due.
@@ -285,48 +380,76 @@ _THAWING_MOODS = {Stage.QUARTER: THAWING, Stage.HALF: HOPEFUL, Stage.THREE_QUART
 _STREAK_MOODS = {Stage.STARTED: SAD, Stage.QUARTER: SAD, Stage.HALF: HOPEFUL, Stage.THREE_QUARTERS: ALMOST}
 
 
-def streak_mood(state, reviews, stage, streak, frozen_days, goal):
+def streak_mood(state, reviews, stage, streak, history, goal, thresholds=None):
     """Today's streak mood for a day verdict `state` with `reviews` so far at `stage` toward the
-    minimum, a `streak` of that many days and `frozen_days` frozen days in a row ending yesterday."""
+    minimum, a `streak` of that many days and the day's freeze and review `history`.
+    The debug menu can override the thresholds pinned by tests/fixtures/streak_moods.json."""
     # Today counts, or the goal says the player did what they planned.
     if state == STUDIED or goal == Goal.REACHED:
         return FIRE
     if state == UNKNOWN:
         return MOOD_UNKNOWN
 
-    # A protected day means a freeze kept at least yesterday, even without the heatmap.
-    frozen = max(frozen_days, 1 if state == PROTECTED else 0)
-    if frozen > 0:
-        return _THAWING_MOODS.get(stage) or _frozen(frozen)
+    # A moved review threshold moves the hopeful boundary without changing the shared stages.
+    limits = DEFAULT_THRESHOLDS | (thresholds or {})
+    stage = _hopeful_stage(reviews, stage, limits["hopeful_reviews"])
 
-    # Without a streak there is nothing to lose: any study is hopeful.
+    # Today's protection and yesterday's frozen run show different pictures at the first stage.
+    if history.frozen_days > 0 or state == PROTECTED:
+        return _THAWING_MOODS.get(stage) or (_frozen(history.frozen_days, limits) if history.frozen_days else MOOD_FREEZE)
+
+    # Days away apply only before the first review and without a streak.
     if streak == 0:
         if reviews == 0:
+            return next((mood for name, mood in _AWAY_LEVELS if history.days_away >= limits[name]), ASLEEP)
+        if reviews < limits["hopeful_reviews"]:
             return ASLEEP
         return ALMOST if stage == Stage.THREE_QUARTERS else HOPEFUL
+    if (reviews == 0 and history.freezes > 0 and history.day_left_ms is not None
+            and 0 < history.day_left_ms <= limits["freeze_window_minutes"] * MINUTE_MS):
+        return MOOD_FREEZE
     return _STREAK_MOODS[stage]
 
 
-def _frozen(days):
-    """The frozen mood for `days` frozen days in a row; 3 means 3 or more."""
-    if days >= 3:
+def _hopeful_stage(reviews, stage, hopeful):
+    """The stage a day counts as when a moved review threshold decides where hopeful starts, as
+    the phone's mood rule does: reaching it is at least half way, falling short keeps the day
+    before the halfway stage. An unmoved threshold leaves the stage alone, so the pinned
+    streak-mood fixtures keep passing."""
+    if hopeful == DEFAULT_THRESHOLDS["hopeful_reviews"]:
+        return stage
+    if reviews >= hopeful:
+        return stage if stage.percent >= Stage.HALF.percent else Stage.HALF
+    return stage if stage.percent <= Stage.QUARTER.percent else Stage.QUARTER
+
+
+def _frozen(days, thresholds=None):
+    """The frozen mood for `days` frozen days in a row; the third means that many or more.
+    `thresholds` (the debug menu's, `mood_debug.thresholds`) can move where 2 and 3 start."""
+    limits = thresholds or DEFAULT_THRESHOLDS
+    two = limits["frozen_2_days"]
+    three = limits["frozen_3_days"]
+    if days >= max(three, two + 1):
         return FROZEN_3
-    if days == 2:
+    if days >= two:
         return FROZEN_2
     return FROZEN_1
 
 
-def _mood_pose_name(chosen, streak):
-    """The pose for a streak mood; a counted day burns by the streak's heat, from day one."""
+def _mood_pose_name(chosen, streak, thresholds=None):
+    """The pose for a streak mood; a counted day burns by the streak's heat, from day one.
+    `thresholds` (the debug menu's, `mood_debug.thresholds`) can move where the hotter poses
+    start, so keep their order."""
     if chosen != FIRE:
         return _MOOD_POSE_NAMES[chosen]
-    heat = next((pose for days, pose in HEAT if streak >= days), HEAT[-1][1])
+    limits = DEFAULT_THRESHOLDS | (thresholds or {})
+    heat = next((pose for name, pose in HEAT if streak >= max(limits[name], 1)), "aki_streak")
     return _AKI_PICTURES[heat]
 
 
-def streak_pose(chosen, streak):
+def streak_pose(chosen, streak, thresholds=None):
     """Aki's picture for a streak mood with a streak of that many days."""
-    return pose_art(AKI_POSES, _mood_pose_name(chosen, streak))
+    return pose_art(AKI_POSES, _mood_pose_name(chosen, streak, thresholds))
 
 
 def flame(chosen):
@@ -342,6 +465,28 @@ def frozen_run(heatmap):
             break
         days += 1
     return days
+
+
+def away_run(heatmap):
+    """The unstudied days through yesterday, counted only after a known study or frozen day."""
+    days = 0
+    for cell in reversed((heatmap or [])[:-1]):
+        if not isinstance(cell, dict):
+            return 0
+        state = cell.get("state")
+        if cell.get("frozen") is True or state in ("met", "short", "frozen"):
+            return days
+        if state != "none":
+            return 0
+        days += 1
+    return 0
+
+
+def freeze_picture(companion, frozen_days, end, shown_end):
+    """The first picture for this study day after yesterday was frozen."""
+    if frozen_days == 0 or shown_end >= end:
+        return None
+    return forced_pose(companion, FREEZE_USED)
 
 
 def day_state(view):
@@ -365,21 +510,43 @@ def _stage(view):
     return Stage.of(int(time_ms or 0), int(today.get("streak_minutes") or 0))
 
 
-def today_mood(view, goal):
+def today_mood(view, goal, thresholds=None, *, now_ms=None):
     """The displayed profile's streak mood: the one streak rule every surface uses."""
     view = view or {}
-    reviews, streak, frozen = _reviews_today(view), _streak(view), frozen_run(view.get("heatmap"))
-    return streak_mood(day_state(view), reviews, _stage(view), streak, frozen, goal)
+    heatmap = view.get("heatmap")
+    ends = view.get("day_ends_at")
+    day_left = ends - now_ms if ends and now_ms is not None else None
+    freezes = int(view.get("stored_freezes") or 0) if view.get("freezes_enabled") else 0
+    history = History(frozen_run(heatmap), away_run(heatmap), freezes, day_left)
+    return streak_mood(day_state(view), _reviews_today(view), _stage(view), _streak(view), history, goal, thresholds)
 
 
-def today_pose(companion, view, goal):
+def today_pose(companion, view, goal, thresholds=None):
     """`companion`'s pose for the displayed profile's day; None for no companion."""
-    return mood_pose(companion, today_mood(view, goal), _streak(view))
+    return mood_pose(companion, today_mood(view, goal, thresholds), _streak(view))
 
 
-def today_flame(view, goal):
+def today_flame(view, goal, thresholds=None):
     """The flame beside the displayed profile's streak number."""
-    return flame(today_mood(view, goal))
+    return flame(today_mood(view, goal, thresholds))
+
+
+def mood_pose(companion, chosen, streak, thresholds=None):
+    """`companion`'s pose for a streak mood with a streak of that many days; None for no companion.
+
+    It is resolved from the mood's pose, not from Aki's picture, because one of Aki's pictures
+    stands for two poses (welcome for hopeful)."""
+    if companion == NONE:
+        return None
+    return pose_art(companion_poses(companion), _mood_pose_name(chosen, streak, thresholds))
+
+
+def forced_pose(companion, name):
+    """`companion`'s pose for one of Aki's picture names, as the debug menu forces; None without
+    a companion or when the companion cannot show that pose."""
+    if companion == NONE:
+        return None
+    return pose_art(companion_poses(companion), name)
 
 
 def mood_line(chosen, streak):
@@ -393,30 +560,27 @@ def mood_line(chosen, streak):
 
 
 def art_owner(companion):
-    """Whose art draws `companion`. The cow has none yet (#88): it is Ankilope's, turned by
-    `hue_degrees`. A companion this add-on has no art for, such as one a newer server knows, is
-    drawn as Aki."""
-    if companion == COW:
-        return ANKILOPE_ID
+    """Whose art draws `companion`: its own. A companion this add-on has no art for, such as one
+    a newer server knows, is drawn as Aki."""
     if companion == NONE or companion in _POSES:
         return companion
     return AKI
 
 
-def hue_degrees(companion):
-    """How far `companion`'s art is hue-rotated: only the cow's, until it has its own (#88)."""
-    return COW_HUE_DEGREES if companion == COW else 0
+def companion_poses(companion):
+    """`companion`'s art by pose (`art_owner`'s); call it with a companion, not "none"."""
+    return _POSES[art_owner(companion)]
 
 
-def css_filter(companion):
-    """The CSS filter for `companion`'s art in web views; None when it needs none."""
-    degrees = hue_degrees(companion)
-    return "hue-rotate(%ddeg)" % degrees if degrees else None
+def face(companion):
+    """The file name of `companion`'s face, its only headshot; None for no companion."""
+    if companion == NONE:
+        return None
+    return companion_poses(companion)["face"]
 
 
 def pose_art(art, pose):
-    """The picture in `art` (pose to picture) for `pose`, or for its nearest fallback: an extension's
-    (`POSE_FALLBACKS`), then a core pose's while it is not drawn (`CORE_FALLBACKS`)."""
+    """The picture in `art` for `pose` or the first available fallback in the pinned pose list."""
     while pose not in art:
         pose = POSE_FALLBACKS[pose] if pose in POSE_FALLBACKS else CORE_FALLBACKS[pose]
     return art[pose]
@@ -429,20 +593,13 @@ def companion_pose(companion, aki):
     owner = art_owner(companion)
     if owner == AKI:
         return aki
+
+    # A pose shows the companion's own; a scene only Aki has shows the pose poses.json names.
     pose = _AKI_PICTURES.get(aki)
     if pose is None:
-        return _SCENES[owner]
+        scene = aki[len(_AKI_PREFIX):] if aki.startswith(_AKI_PREFIX) else aki
+        pose = PICTURE_FALLBACKS.get(scene, _UNKNOWN_PICTURE_POSE)
     return pose_art(_POSES[owner], pose)
-
-
-def mood_pose(companion, chosen, streak):
-    """`companion`'s pose for a streak mood with a streak of that many days; None for no companion.
-
-    It is resolved from the mood's pose, not from Aki's picture, because one of Aki's pictures
-    stands for two poses (welcome for hopeful)."""
-    if companion == NONE:
-        return None
-    return pose_art(_POSES[art_owner(companion)], _mood_pose_name(chosen, streak))
 
 
 def preview(companion):
