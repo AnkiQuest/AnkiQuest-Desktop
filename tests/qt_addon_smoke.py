@@ -66,6 +66,13 @@ class RealAnki(unittest.TestCase):
             tick.assert_called_once()
             other_work.assert_called_once()
             self.assertTrue(box.isVisible())
+            with self.subTest("manual update check raises the existing offer"), \
+                    patch.object(box, "raise_") as raise_box, patch.object(box, "activateWindow") as activate, \
+                    patch.object(mw.taskman, "run_in_background") as extra:
+                addon.check_updates(quiet=False)
+                raise_box.assert_called_once_with()
+                activate.assert_called_once_with()
+                extra.assert_not_called()
             box.button(QMessageBox.StandardButton.No).click()
             self.assertEqual([], tasks)
 
@@ -75,6 +82,13 @@ class RealAnki(unittest.TestCase):
             self.assertEqual(1, len(visible))
             visible[0].button(QMessageBox.StandardButton.Yes).click()
             self.assertEqual(1, len(tasks))
+            with self.subTest("manual check reports a pending download"), patch.object(addon, "tooltip") as notice, \
+                    patch.object(mw.taskman, "run_in_background") as extra:
+                addon.check_updates(quiet=True)
+                notice.assert_not_called()
+                addon.check_updates(quiet=False)
+                notice.assert_called_once_with(addon.tr("Downloading the AnkiQuest update…"))
+                extra.assert_not_called()
             finish(tasks)
             downloaded.assert_called_once()
             install.assert_called_once_with(downloaded.call_args.args[1], candidate, 241100)
