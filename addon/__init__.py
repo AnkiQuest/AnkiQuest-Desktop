@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from enum import Enum, IntEnum, auto
 from http import HTTPStatus
 from pathlib import Path
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 import anki.lang
@@ -16,6 +17,9 @@ import anki.lang
 from aqt import gui_hooks, mw
 from aqt.qt import QAction, QApplication, QKeySequence, QMenu, QTimer
 from aqt.utils import openLink, tooltip
+
+if TYPE_CHECKING:
+    from aqt.qt import QMessageBox
 
 from . import board, delivery, heatmap_ui, home, notify, ui, updates, web
 from . import companion_ui, greeting, inbox_ui, moments, moments_ui, moods, reveal_ui, share, sharing
@@ -144,7 +148,7 @@ class _PollFailure:
 
 @dataclass(frozen=True, eq=False)
 class _AskingUpdate:
-    box: object
+    box: "QMessageBox"
 
 
 @dataclass(frozen=True, eq=False)
@@ -1369,7 +1373,10 @@ def _update_pending(quiet):
 
 def check_updates(quiet=True):
     # Builds without --updates github (AnkiWeb, local copies) never look for updates.
-    if updates.SOURCE is not updates.UpdateSource.GITHUB or _update_pending(quiet):
+    if updates.SOURCE is not updates.UpdateSource.GITHUB:
+        return
+    # A manual check brings the open offer forward or reports the download in progress.
+    if _update_pending(quiet):
         return
     # The packager writes version.json next to build.json, so a GitHub build always has one.
     current = updates.installed(ADDON_DIR)

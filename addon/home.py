@@ -130,8 +130,21 @@ def _finish_request(job, request):
     return request.owns(addon().client())
 
 
-def _clear_requests():
+class _OpenGoalOffer(Enum):
+    CLOSE = auto()
+    KEEP_ON_MOVE = auto()
+
+
+def _clear_requests(offer=_OpenGoalOffer.CLOSE, *, previous=None, current=None):
+    editing = local["requests"].get(_Job.SAVE_GOAL)
     local.update(requests={}, goal_request=None, restarted=None)
+    if (offer is _OpenGoalOffer.KEEP_ON_MOVE and local["goal_offer"] is not None
+            and editing is not None and editing.owns(previous)):
+        # The open form's save callback holds this request. Keep its identity so it can
+        # save the player's edits at the verified address. Queued work at the old address expires.
+        editing.who = account(current)
+        local["requests"][_Job.SAVE_GOAL] = editing
+        return
     _close_goal_offer()
 
 
@@ -966,14 +979,7 @@ def move_to_main_address(api, main):
         if shown:
             values[SETUP_SHOWN] = address.move_shown(shown, api.base, there.base)
         addon().save_config(values)
-        # A player editing a goal can keep the form and save at the verified address.
-        # All queued work for the old address, including an already submitted save, expires.
-        editing = local["requests"].get(_Job.SAVE_GOAL)
-        if local["goal_offer"] is not None and editing is not None and editing.owns(api):
-            editing.who = account(there)
-            local.update(requests={_Job.SAVE_GOAL: editing}, goal_request=None, restarted=None)
-        else:
-            _clear_requests()
+        _clear_requests(_OpenGoalOffer.KEEP_ON_MOVE, previous=api, current=there)
         local["capabilities"] = (there.base, local["capabilities"][1]) if local["capabilities"] else None
         local["board_account"] = None
         if addon().state.get("companion_account") == account(api):
@@ -1137,7 +1143,7 @@ def clear_account():
     _close_progress()
     _clear_boards()
     _close_friends()
-    _clear_requests()
+    _clear_requests(_OpenGoalOffer.CLOSE)
     local.update(
         goal_request=None, days=None, session=None, capabilities=None, restarted=None,
     )
@@ -1153,7 +1159,7 @@ def on_profile_open():
     _close_progress()
     _clear_boards()
     _close_friends()
-    _clear_requests()
+    _clear_requests(_OpenGoalOffer.CLOSE)
     local["days"], local["session"] = None, None
     if local["timer"] is None:
         local["timer"] = mw.progress.timer(BOARD_MS, refresh_board, repeat=True, parent=mw)
