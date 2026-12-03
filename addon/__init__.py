@@ -143,6 +143,16 @@ class _PollFailure:
 
 
 @dataclass(frozen=True, eq=False)
+class _AskingUpdate:
+    box: object
+
+
+@dataclass(frozen=True, eq=False)
+class _DownloadingUpdate:
+    folder: tempfile.TemporaryDirectory
+
+
+@dataclass(frozen=True, eq=False)
 class _WelcomeWait:
     """Aki's greeting or the sign-in offer, waiting until `profile`'s screen is free."""
     profile: dict
@@ -165,7 +175,7 @@ class _CountdownOffer(Enum):
 state = {
     # Idle, uploading, waiting for a retry, or holding the last failure.
     "upload": None,
-    # One update question stays owned until the player declines or its download finishes.
+    # Idle (None), asking the player, or downloading the accepted update.
     "update_offer": None,
     # A poll belongs to one open profile and credential.
     "polling": None,
@@ -1343,9 +1353,23 @@ def on_profile_open():
     _moments._transition(mw.state, None)
 
 
+def _update_pending(quiet):
+    offer = state["update_offer"]
+    if offer is None:
+        return False
+    if not quiet:
+        if isinstance(offer, _AskingUpdate):
+            offer.box.show()
+            offer.box.raise_()
+            offer.box.activateWindow()
+        else:
+            tooltip(tr("Downloading the AnkiQuest update…"))
+    return True
+
+
 def check_updates(quiet=True):
     # Builds without --updates github (AnkiWeb, local copies) never look for updates.
-    if updates.SOURCE is not updates.UpdateSource.GITHUB:
+    if updates.SOURCE is not updates.UpdateSource.GITHUB or _update_pending(quiet):
         return
     # The packager writes version.json next to build.json, so a GitHub build always has one.
     current = updates.installed(ADDON_DIR)
@@ -1361,7 +1385,7 @@ def check_updates(quiet=True):
     point = int_version()
 
     def done(future):
-        if mw.pm.profile is not profile:
+        if mw.pm.profile is not profile or _update_pending(quiet):
             return
         try:
             candidate = future.result()
@@ -1405,32 +1429,27 @@ def offer_update(candidate, point):
     box = QMessageBox(QMessageBox.Icon.Question, "AnkiQuest", message, buttons.Yes | buttons.No, mw)
     box.setWindowModality(Qt.WindowModality.NonModal)
     box.setDefaultButton(buttons.Yes)
-    state["update_offer"] = box
+    asking = state["update_offer"] = _AskingUpdate(box)
 
     def finished(choice):
-        if choice == buttons.Yes and state["update_offer"] is box and mw.pm.profile is profile:
-            _download_update(candidate, point, box, profile)
-        else:
-            _finish_offer(box)
+        box.deleteLater()
+        if state["update_offer"] is asking:
+            state["update_offer"] = None
+            if choice == buttons.Yes and mw.pm.profile is profile:
+                _download_update(candidate, point, profile)
 
     # A modeless question returns to Anki's existing event loop while profile work finishes.
     box.finished.connect(finished)
     box.show()
 
 
-def _finish_offer(box):
-    if state["update_offer"] is box:
-        state["update_offer"] = None
-    box.deleteLater()
-
-
-def _download_update(candidate, point, box, profile):
-    folder = tempfile.TemporaryDirectory(prefix="ankiquest-update-")
-    target = Path(folder.name) / "update.ankiaddon"
+def _download_update(candidate, point, profile):
+    download = state["update_offer"] = _DownloadingUpdate(tempfile.TemporaryDirectory(prefix="ankiquest-update-"))
+    target = Path(download.folder.name) / "update.ankiaddon"
 
     def done(future):
         try:
-            if state["update_offer"] is not box or mw.pm.profile is not profile:
+            if state["update_offer"] is not download or mw.pm.profile is not profile:
                 return
             path = future.result()
         except Exception as e:
@@ -1438,8 +1457,9 @@ def _download_update(candidate, point, box, profile):
         else:
             install_update(path, candidate, point)
         finally:
-            _finish_offer(box)
-            folder.cleanup()
+            if state["update_offer"] is download:
+                state["update_offer"] = None
+            download.folder.cleanup()
 
     mw.taskman.run_in_background(lambda: updates.download(candidate["url"], target), done)
 
@@ -1447,9 +1467,9 @@ def _download_update(candidate, point, box, profile):
 def _close_profile_work():
     # Invalidate queued work before Anki closes or replaces its collection.
     state["upload"] = None
-    box, state["update_offer"] = state["update_offer"], None
-    if box is not None and box.isVisible():
-        box.reject()
+    offer, state["update_offer"] = state["update_offer"], None
+    if isinstance(offer, _AskingUpdate):
+        offer.box.reject()
 
 
 def install_update(path, candidate, point):

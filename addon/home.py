@@ -146,6 +146,11 @@ class _GoalMode(Enum):
     OFFER_SETUP = auto()
 
 
+class _GoalDialogMode(Enum):
+    MANUAL = auto()
+    FIRST_RUN = auto()
+
+
 @dataclass
 class _GoalRequest(_Request):
     mode: _GoalMode
@@ -410,7 +415,7 @@ def setup_prompt(api, answer):
     if key in shown:
         return
     addon().save_config({SETUP_SHOWN: shown + [key]})
-    open_goal_dialog(_GoalMode.OFFER_SETUP)
+    open_goal_dialog(_GoalDialogMode.FIRST_RUN)
 
 
 def collection_forecast():
@@ -423,11 +428,19 @@ def collection_forecast():
         return None
 
 
-def open_goal_dialog(mode=None):
+def open_goal_dialog(mode=_GoalDialogMode.MANUAL):
     """The daily goal dialog, saved to the server."""
     api = addon().client()
     if not api.configured:
         addon().tooltip(tr("Set the server, player and token in AnkiQuest settings first."))
+        return
+    pending = local["requests"].get(_Job.SAVE_GOAL)
+    window = local["goal_offer"]
+    if window is not None and pending is not None and pending.owns(api):
+        if mode is _GoalDialogMode.MANUAL:
+            window.show()
+            window.raise_()
+            window.activateWindow()
         return
     request = _begin_request(_Job.SAVE_GOAL, api)
     if request is None:
@@ -439,11 +452,12 @@ def open_goal_dialog(mode=None):
     def answered(answer):
         if local["goal_offer"] is window:
             local["goal_offer"] = None
-        if answer is None or local["requests"].get(_Job.SAVE_GOAL) is not request or not request.owns(addon().client()):
+        target = addon().client()
+        if answer is None or local["requests"].get(_Job.SAVE_GOAL) is not request or not request.owns(target):
             _finish_request(_Job.SAVE_GOAL, request)
             return
         chosen_mode, value = answer
-        _run_request(_Job.SAVE_GOAL, request, api, lambda: goals.put(api, chosen_mode, value), done)
+        _run_request(_Job.SAVE_GOAL, request, target, lambda: goals.put(target, chosen_mode, value), done)
 
     def done(future):
         if not _finish_request(_Job.SAVE_GOAL, request):
@@ -458,7 +472,7 @@ def open_goal_dialog(mode=None):
         addon().tooltip(tr("Daily goal saved."))
 
     chosen, forecast = current_plan(server_day()), collection_forecast()
-    if mode is _GoalMode.OFFER_SETUP:
+    if mode is _GoalDialogMode.FIRST_RUN:
         window = local["goal_offer"] = goal_ui.goal_offer(mw, chosen, forecast, answered)
         window.show()
     else:
@@ -952,7 +966,14 @@ def move_to_main_address(api, main):
         if shown:
             values[SETUP_SHOWN] = address.move_shown(shown, api.base, there.base)
         addon().save_config(values)
-        _clear_requests()
+        # A player editing a goal can keep the form and save at the verified address.
+        # All queued work for the old address, including an already submitted save, expires.
+        editing = local["requests"].get(_Job.SAVE_GOAL)
+        if local["goal_offer"] is not None and editing is not None and editing.owns(api):
+            editing.who = account(there)
+            local.update(requests={_Job.SAVE_GOAL: editing}, goal_request=None, restarted=None)
+        else:
+            _clear_requests()
         local["capabilities"] = (there.base, local["capabilities"][1]) if local["capabilities"] else None
         local["board_account"] = None
         if addon().state.get("companion_account") == account(api):
