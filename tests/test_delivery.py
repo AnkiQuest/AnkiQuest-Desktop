@@ -96,8 +96,12 @@ class QuietHours(unittest.TestCase):
 
 
 class Eligibility(unittest.TestCase):
-    DAY_ENDS_AT = 1000 * 3600
-    NOW = DAY_ENDS_AT // 1000 - 600
+    # The profile gives the day's end in milliseconds; reminders carry seconds.
+    DAY_ENDS_S = 1_000_000
+    DAY_ENDS_AT = DAY_ENDS_S * 1000
+    DAY_STARTS = DAY_ENDS_S - delivery.notify.FRESH_SECONDS
+    # Early in the study day, so a reminder from just before it is still young enough to alert.
+    NOW = DAY_STARTS + 600
 
     def profile(self, **extra):
         settings = dict(day_ends_at=self.DAY_ENDS_AT, _day_status="pending", streak_warning=False)
@@ -105,7 +109,8 @@ class Eligibility(unittest.TestCase):
         return settings
 
     def test_rows_that_speak_for_themselves_never_alert(self):
-        for entry in ({"kind": "reminder_daily", "quiet": True}, {"kind": "celebration", "read_at": True}):
+        # Each row is of a kind that would otherwise alert.
+        for entry in ({"kind": "friend_goal", "quiet": True}, {"kind": "friend_goal", "read_at": True}):
             self.assertFalse(delivery._eligible(entry, self.NOW, self.profile(), {}))
         # A win of the player's own is for the inbox alone.
         self.assertFalse(delivery._eligible({"kind": "celebration", "id": 7}, self.NOW, self.profile(), {}))
@@ -123,8 +128,9 @@ class Eligibility(unittest.TestCase):
         reminders = {"gentle_daily": True}
         fresh = reminder("reminder_daily", self.NOW - 100)
         self.assertTrue(delivery._eligible(fresh, self.NOW, self.profile(), reminders))
-        # Yesterday's reminder, from a day that has ended, never alerts.
-        self.assertFalse(delivery._eligible(reminder("reminder_daily", created_at=self.NOW + 100), self.NOW, self.profile(), reminders))
+        # The previous study day's reminder never alerts, however young.
+        self.assertFalse(delivery._eligible(reminder("reminder_daily", self.DAY_STARTS - 1), self.NOW, self.profile(), reminders))
+        self.assertTrue(delivery._eligible(reminder("reminder_daily", self.DAY_STARTS), self.NOW, self.profile(), reminders))
         # A day that already counts, or a warning already heard, stays quiet.
         self.assertFalse(delivery._eligible(fresh, self.NOW, self.profile(_day_status="met"), reminders))
 
@@ -133,15 +139,19 @@ class Eligibility(unittest.TestCase):
         fresh = reminder("reminder_urgent", self.NOW - 100)
         self.assertTrue(delivery._eligible(fresh, self.NOW, self.profile(streak_warning=True), reminders))
         self.assertFalse(delivery._eligible(fresh, self.NOW, self.profile(), reminders))
-        # Outside today's window the urgent reminder stays quiet too.
-        self.assertFalse(delivery._eligible(reminder("reminder_urgent", created_at=self.NOW + 100), self.NOW, self.profile(streak_warning=True), reminders))
+        # The previous study day's urgent reminder stays quiet too.
+        self.assertFalse(delivery._eligible(reminder("reminder_urgent", self.DAY_STARTS - 1), self.NOW, self.profile(streak_warning=True), reminders))
 
     def test_windowed_reminders_alert_within_the_day_only(self):
         reminders = {"freeze_refill": True}
         fresh = reminder("reminder_freeze_refill", self.NOW - 100)
-        old = reminder("reminder_freeze_refill", self.DAY_ENDS_AT - delivery.notify.FRESH_SECONDS - 1)
         self.assertTrue(delivery._eligible(fresh, self.NOW, self.profile(), reminders))
-        self.assertFalse(delivery._eligible(old, self.NOW, self.profile(), reminders))
+        # Both sides of the study-day boundary, each within the reminder age.
+        for kind, key in (("reminder_freeze_refill", "freeze_refill"), ("reminder_milestone", "milestone")):
+            before = reminder(kind, self.DAY_STARTS - 1)
+            start = reminder(kind, self.DAY_STARTS)
+            self.assertFalse(delivery._eligible(before, self.NOW, self.profile(), {key: True}))
+            self.assertTrue(delivery._eligible(start, self.NOW, self.profile(), {key: True}))
 
 
 if __name__ == "__main__":

@@ -36,10 +36,12 @@ class PicturesTests(unittest.TestCase):
         shown = []
         self.stub()
 
-        with patch.object(self.pictures.share, "download_image", return_value=PNG):
+        # A second redraw while the first download is pending joins it instead of starting another.
+        with patch.object(self.pictures.share, "download_image", return_value=PNG) as download:
             for _ in range(2):
                 self.cache._load(["hill"], lambda: shown.append(True))
             self.run_tasks()
+        self.assertEqual(1, download.call_count)
         encoded = "data:image/png;base64," + self.pictures.base64.b64encode(PNG).decode("ascii")
         self.assertEqual(encoded, self.cache._get("hill"))
         self.assertEqual([True, True], shown)
@@ -49,20 +51,31 @@ class PicturesTests(unittest.TestCase):
         notices = []
         self.stub()
 
-        with patch.object(self.pictures.share, "download_image", side_effect=ValueError("offline")), \
-                patch.object(self.pictures.time, "monotonic", return_value=0) as now:
-            self.cache._load(["gone"], lambda: notices.append("first"))
-            self.run_tasks()
-        self.assertIsNone(self.cache._get("gone"), "no placeholder is handed out")
-        self.assertEqual(["first"], notices, "the waiting redraw is still told the answer")
+        # The clock stays mocked until the retry deadline has passed.
+        with patch.object(self.pictures.time, "monotonic", return_value=0) as now:
+            with patch.object(self.pictures.share, "download_image", side_effect=ValueError("offline")):
+                self.cache._load(["gone"], lambda: notices.append("first"))
+                self.run_tasks()
+            self.assertIsNone(self.cache._get("gone"), "no placeholder is handed out")
+            self.assertEqual(["first"], notices, "the waiting redraw is still told the answer")
 
-        now.return_value = self.pictures._RETRY + 1
-        notices.clear()
-        with patch.object(self.pictures.share, "download_image", return_value=PNG):
-            self.cache._load(["gone"], lambda: notices.append("second"))
-            self.run_tasks()
-        self.assertIsNotNone(self.cache._get("gone"))
-        self.assertEqual(["second"], notices)
+            # Before the deadline a redraw asks for nothing.
+            notices.clear()
+            now.return_value = self.pictures._RETRY - 1
+            with patch.object(self.pictures.share, "download_image", return_value=PNG) as early:
+                self.cache._load(["gone"], lambda: notices.append("early"))
+                self.run_tasks()
+            self.assertEqual(0, early.call_count)
+            self.assertEqual([], notices)
+
+            # After it the picture is fetched again.
+            now.return_value = self.pictures._RETRY + 1
+            with patch.object(self.pictures.share, "download_image", return_value=PNG) as late:
+                self.cache._load(["gone"], lambda: notices.append("second"))
+                self.run_tasks()
+            self.assertEqual(1, late.call_count)
+            self.assertIsNotNone(self.cache._get("gone"))
+            self.assertEqual(["second"], notices)
 
     def test_work_of_a_closed_or_superseded_window_is_dropped(self):
         self.tasks = []
