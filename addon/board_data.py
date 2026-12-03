@@ -48,9 +48,10 @@ def _key(api):
 
 
 def _chosen(profile, api):
-    choices = profile.get(_CHOICES)
-    if choices is None:
-        query = _Query(today.period(profile.get(_OLD_PERIOD)))
+    choices = profile.get(_CHOICES, [])
+    old_period = profile.pop(_OLD_PERIOD, None)
+    if old_period is not None and not choices:
+        query = _Query(today.period(old_period))
         _remember(profile, api, query)
         return query
     stored = next((item for item in reversed(choices) if item.get("account") == _key(api)), {})
@@ -60,8 +61,6 @@ def _chosen(profile, api):
 def _remember(profile, api, query):
     choices = [item for item in profile.get(_CHOICES, []) if item.get("account") != _key(api)]
     profile[_CHOICES] = choices + [dict(query._params(), account=_key(api))]
-    # Keep the old period for older add-on versions; new accounts use their own choice.
-    profile[_OLD_PERIOD] = query.period
 
 
 def _fetch(api, query):

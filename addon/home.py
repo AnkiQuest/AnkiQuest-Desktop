@@ -348,7 +348,7 @@ def sync_goal(prompt=False):
 
     def work():
         answer = goals.fetch(api)
-        if legacy and not answer.get("chosen"):
+        if legacy and not answer.get("chosen") and local["goal_request"] is request:
             answer = goals.put(api, legacy["mode"], legacy.get("value"))
         return answer
 
