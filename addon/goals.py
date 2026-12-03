@@ -23,7 +23,6 @@ DEFAULT_SECONDS_PER_CARD = 8
 FORECAST_DAYS = 7
 ANSWER_WINDOW_DAYS = 30
 
-LEGACY_KEYS = ("goal_mode", "goal_backlog_percent", "goal_cards", "goal_minutes")
 LEGACY_DEFAULT = (BACKLOG, 10)
 PERCENT_DAYS = {5: 60, 10: 30, 20: 14, 34: 7, 100: 1}
 

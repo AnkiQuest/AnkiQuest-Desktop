@@ -47,13 +47,18 @@ def _key(api):
     return [api.base, api.name]
 
 
-def _chosen(profile, api):
-    choices = profile.get(_CHOICES, [])
+def _adopt_old(profile, api):
+    """Moves an older add-on's shared board period to `api`'s account once, unless an account
+    already chose a board, and removes it."""
     old_period = profile.pop(_OLD_PERIOD, None)
-    if old_period is not None and not choices:
-        query = _Query(today.period(old_period))
-        _remember(profile, api, query)
-        return query
+    if old_period is None or profile.get(_CHOICES):
+        return
+    _remember(profile, api, _Query(today.period(old_period)))
+
+
+def _chosen(profile, api):
+    """The board `api`'s account chose last. Only reads."""
+    choices = profile.get(_CHOICES, [])
     stored = next((item for item in reversed(choices) if item.get("account") == _key(api)), {})
     return _Query(today.period(stored.get("period")), stored.get("scope", "friends"))
 

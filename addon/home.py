@@ -21,6 +21,8 @@ GOAL_KEY = "ankiquestDayGoal"
 PLAN_KEY = "ankiquestServerGoal"
 REACHED_KEY = "ankiquestGoalReported"
 SETUP_SHOWN = "goal_setup_shown"
+# Accounts an older add-on's goal already moved to, as "address player".
+GOAL_MOVED = "goal_moved"
 STREAK_MINUTES_KEY = "ankiquestStreakMinutes"
 CELEBRATED_KEY = "ankiquestGoalCelebrated"
 FREEZE_PICTURE_KEY = "ankiquestFreezePictureShown"
@@ -344,7 +346,10 @@ def sync_goal(prompt=False):
         return
     request = _GoalRequest(account(api), mw.pm.profile, mode)
     local["goal_request"] = request
-    legacy = goals.legacy_goal(addon().config())
+    # An older add-on's goal moves once per account; the old keys stay for the next account.
+    settings = addon().config()
+    moved = _player(api) in (settings.get(GOAL_MOVED) or [])
+    legacy = None if moved else goals.legacy_goal(settings)
 
     def work():
         answer = goals.fetch(api)
@@ -363,7 +368,8 @@ def sync_goal(prompt=False):
             return
         if not request.owns(addon().client()):
             return
-        addon().drop_config(goals.LEGACY_KEYS)
+        if legacy:
+            addon().save_config({GOAL_MOVED: list(addon().config().get(GOAL_MOVED) or []) + [_player(api)]})
         remember_plan(answer)
         addon().redraw()
         if request.mode is _GoalMode.OFFER_SETUP:
@@ -372,12 +378,17 @@ def sync_goal(prompt=False):
     mw.taskman.run_in_background(work, done)
 
 
+def _player(api):
+    """`api`'s account as "address player", the form per-account config lists keep."""
+    return "%s %s" % (api.base, api.name)
+
+
 def setup_prompt(api, answer):
     """Opens the goal dialog once per account while the player has not chosen a goal.
     Closing it without saving counts as shown."""
     if not isinstance(answer, dict) or answer.get("chosen"):
         return
-    key = "%s %s" % (api.base, api.name)
+    key = _player(api)
     shown = list(addon().config().get(SETUP_SHOWN) or [])
     if key in shown:
         return
@@ -482,6 +493,7 @@ def countdown_view():
 
 
 def board_view(api, profile=None):
+    board_data._adopt_old(mw.pm.profile, api)
     query = board_data._chosen(mw.pm.profile, api)
     if local["board_account"] != account(api) or local["board"] is not None and local["board"].query != query:
         local["board"] = None
@@ -760,6 +772,7 @@ def refresh_board(mode=_BoardFetch.AUTOMATIC):
         if mode is _BoardFetch.AUTOMATIC and time.monotonic() * 1000 < retry.at:
             return
         delay = min(retry.delay * 2, BOARD_RETRY_CAP_MS)
+    board_data._adopt_old(mw.pm.profile, api)
     request = _BoardRequest(account(api), mw.pm.profile, board_data._chosen(mw.pm.profile, api))
     local["board_request"] = request
 
@@ -908,9 +921,10 @@ def move_to_main_address(api, main):
             return
         address.move_profile(mw.pm.profile, api.base, there.base)
         values = {"url": there.base}
-        shown = addon().config().get(SETUP_SHOWN)
-        if shown:
-            values[SETUP_SHOWN] = address.move_shown(shown, api.base, there.base)
+        for key in (SETUP_SHOWN, GOAL_MOVED):
+            shown = addon().config().get(key)
+            if shown:
+                values[key] = address.move_shown(shown, api.base, there.base)
         addon().save_config(values)
         local["capabilities"] = (there.base, local["capabilities"][1]) if local["capabilities"] else None
         local["board_account"] = None

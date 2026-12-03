@@ -89,6 +89,7 @@ class Boards(unittest.TestCase):
         data = self.home.board_data
 
         self.mw.pm.profile["ankiquestBoardPeriod"] = "day"
+        data._adopt_old(self.mw.pm.profile, self.api)
         first = data._chosen(self.mw.pm.profile, self.api)
         self.assertEqual(data._Query("day"), first)
         self.assertNotIn("ankiquestBoardPeriod", self.mw.pm.profile)
@@ -110,8 +111,24 @@ class Boards(unittest.TestCase):
         data._remember(self.mw.pm.profile, self.api, account)
         self.mw.pm.profile["ankiquestBoardPeriod"] = "day"
         other = SimpleNamespace(base=self.api.base, name="ana")
+        data._adopt_old(self.mw.pm.profile, other)
         self.assertEqual(data._Query(), data._chosen(self.mw.pm.profile, other))
         self.assertEqual(account, data._chosen(self.mw.pm.profile, self.api))
+        self.assertNotIn("ankiquestBoardPeriod", self.mw.pm.profile)
+
+    def test_reading_the_board_choice_changes_nothing(self):
+        data = self.home.board_data
+        self.mw.pm.profile["ankiquestBoardPeriod"] = "day"
+        before = json.dumps(self.mw.pm.profile, sort_keys=True)
+        query = data._chosen(self.mw.pm.profile, self.api)
+        request = self.home._BoardRequest(self.home.account(self.api), self.mw.pm.profile, query)
+        request.owns(self.api)
+        self.assertEqual(before, json.dumps(self.mw.pm.profile, sort_keys=True))
+
+    def test_the_board_view_moves_the_old_period_to_the_account(self):
+        self.mw.pm.profile["ankiquestBoardPeriod"] = "day"
+        self.home.board_view(self.api)
+        self.assertEqual("day", self.home.board_data._chosen(self.mw.pm.profile, self.api).period)
         self.assertNotIn("ankiquestBoardPeriod", self.mw.pm.profile)
 
     def test_old_servers_hide_global_and_current_group_names_are_escaped(self):
