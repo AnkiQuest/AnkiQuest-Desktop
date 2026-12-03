@@ -700,6 +700,7 @@ SPANISH.update({
     "this hour": "esta hora", "today": "hoy", "this week": "esta semana", "this month": "este mes",
     "this year": "este año", "all time": "desde el principio", "Which leaderboard?": "¿Qué clasificación?",
     "Today": "Hoy", "History": "Historial", "Reminders": "Recordatorios", "Website settings": "Ajustes en la web",
+    "Today on the web": "Hoy en la web",
     "Your next step": "Tu próximo paso", "Your study starts with a deck.": "Tu estudio empieza con un mazo.",
     "%d reviews": "%d repasos",
     "%d learning": "%d aprendiendo",
@@ -744,6 +745,7 @@ GERMAN.update({
     "this hour": "diese Stunde", "today": "heute", "this week": "diese Woche", "this month": "diesen Monat",
     "this year": "dieses Jahr", "all time": "insgesamt", "Which leaderboard?": "Welche Rangliste?",
     "Today": "Heute", "History": "Verlauf", "Reminders": "Erinnerungen", "Website settings": "Einstellungen auf der Website",
+    "Today on the web": "Heute im Web",
     "Your next step": "Dein nächster Schritt", "Your study starts with a deck.": "Dein Lernen beginnt mit einem Stapel.",
     "%d reviews": "%d Wiederholungen", "%d learning": "%d im Lernen", "%d new": "%d neu",
     "Study %d due": "%d fällige lernen", "Today’s goal": "Ziel für heute",
@@ -787,6 +789,7 @@ FRENCH.update({
     "this hour": "cette heure", "today": "aujourd’hui", "this week": "cette semaine", "this month": "ce mois-ci",
     "this year": "cette année", "all time": "depuis le début", "Which leaderboard?": "Quel classement ?",
     "Today": "Aujourd’hui", "History": "Historique", "Reminders": "Rappels", "Website settings": "Réglages sur le site",
+    "Today on the web": "Aujourd’hui sur le web",
     "Your next step": "Ta prochaine étape", "Your study starts with a deck.": "Ton étude commence par un paquet.",
     "%d reviews": "%d révisions", "%d learning": "%d en apprentissage", "%d new": "%d nouvelles",
     "Study %d due": "Étudier %d à revoir", "Today’s goal": "Objectif du jour",
@@ -829,6 +832,7 @@ PORTUGUESE.update({
     "this hour": "esta hora", "today": "hoje", "this week": "esta semana", "this month": "este mês",
     "this year": "este ano", "all time": "desde sempre", "Which leaderboard?": "Que classificação?",
     "Today": "Hoje", "History": "Histórico", "Reminders": "Lembretes", "Website settings": "Definições no site",
+    "Today on the web": "Hoje na web",
     "Your next step": "O teu próximo passo", "Your study starts with a deck.": "O teu estudo começa com um baralho.",
     "%d reviews": "%d revisões", "%d learning": "%d em aprendizagem", "%d new": "%d novas",
     "Study %d due": "Estudar %d pendentes", "Today’s goal": "Objetivo de hoje",
@@ -1536,7 +1540,7 @@ PORTUGUESE.update({
     "Keep AnkiQuest settings the same on all your devices. This switch applies only to this device.": "Mantém as mesmas definições do AnkiQuest em todos os teus dispositivos. Este interruptor aplica-se só a este dispositivo.",
 })
 
-# Today details, toolbar and native Progress.
+# Today details and native Progress.
 
 SPANISH.update({
     "%d freezes saved": "%d congelaciones guardadas",
