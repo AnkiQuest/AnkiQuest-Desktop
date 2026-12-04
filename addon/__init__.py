@@ -34,7 +34,6 @@ from .client import (
     UNDO_WINDOW_MS,
     WINDOW_SQL,
     InsecureServer,
-    TWO_FACTOR,
     SecondFactor,
     ServerError,
     Client,
@@ -255,11 +254,9 @@ def sync_settings():
             if again:
                 sync_settings()
             return
-        if result is not None:
-            _apply_synced(snapshot, account, *result)
+        _apply_synced(snapshot, account, *result)
         current_api = client()
-        if (result is not None and "countdowns" in result[1]
-                and (current_api.base, current_api.user, current_api.token) == account):
+        if (current_api.base, current_api.user, current_api.token) == account:
             _offer_countdowns()
         if again:
             sync_settings()
@@ -1193,7 +1190,7 @@ def open_settings():
         mw, config(), test_connection, upload_everything, state["companion"], ask_account,
         extra=settings_sections, on_manage=_manage_account,
         on_decks=open_deck_notifications, on_privacy=_open_privacy, on_countdowns=open_countdowns,
-        on_two_factor=_open_two_factor if home.server_has(client(), TWO_FACTOR) else None,
+        on_two_factor=_open_two_factor,
         on_debug=open_mood_debug,
     )
     if values is None:

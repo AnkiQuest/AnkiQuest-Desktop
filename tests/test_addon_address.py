@@ -43,6 +43,24 @@ class MainAddressTests(unittest.TestCase):
         self.assertEqual(profile["ankiquestOther"], [["https://elsewhere.test", "bo"]])
         self.assertEqual(profile["notOurs"], [OLD, "ana"])
 
+    def test_records_keyed_by_the_address_move_with_it(self):
+        profile = {
+            "ankiquestUploadsByAccount": {
+                OLD: {"ana": {"through": 1234, "ease_resend": "done"}, "bo": {"through": 5}},
+                MAIN: {"cy": {"through": 9}, "ana": {"through": 1}},
+                "https://elsewhere.test": {"ana": {"through": 7}},
+            },
+            "ankiquestDeckMomentPrompts": {OLD: {"ana": {"20000": True}}},
+            "notOurs": {OLD: 1},
+        }
+        address.move_profile(profile, OLD, MAIN)
+        self.assertEqual(profile["ankiquestUploadsByAccount"], {
+            MAIN: {"ana": {"through": 1234, "ease_resend": "done"}, "bo": {"through": 5}, "cy": {"through": 9}},
+            "https://elsewhere.test": {"ana": {"through": 7}},
+        })
+        self.assertEqual(profile["ankiquestDeckMomentPrompts"], {MAIN: {"ana": {"20000": True}}})
+        self.assertEqual(profile["notOurs"], {OLD: 1})
+
     def test_shown_goal_prompts_move_with_it(self):
         self.assertEqual(
             address.move_shown([OLD + " ana", "https://elsewhere.test bo"], OLD, MAIN),

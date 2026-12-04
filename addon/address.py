@@ -31,13 +31,19 @@ def _moved(value, old, new):
     if isinstance(value, list):
         return [_moved(item, old, new) for item in value]
     if isinstance(value, dict):
-        return {key: _moved(item, old, new) for key, item in value.items()}
+        moved = {key: _moved(item, old, new) for key, item in value.items() if key != old}
+        if old in value:
+            # Records keyed by address (upload cursors per account): the old address's win, as
+            # they belong to the account that moves.
+            here, there = _moved(value[old], old, new), moved.get(new)
+            moved[new] = dict(there, **here) if isinstance(here, dict) and isinstance(there, dict) else here
+        return moved
     return value
 
 
 def move_profile(profile, old, new):
     """Rewrites the add-on's per-account records in the Anki profile from address `old` to `new`.
-    Accounts are lists that start with the address, also inside records."""
+    Accounts are lists that start with the address, also inside records, or keys equal to it."""
     for key in [key for key in profile if isinstance(key, str) and key.startswith("ankiquest")]:
         profile[key] = _moved(profile[key], old, new)
 

@@ -6,8 +6,6 @@ newer side wins, key by key."""
 
 from . import countdowns, optimize_reminder
 
-FEATURE = "settings_sync"
-
 # This device's switch; never synced.
 SWITCH = "sync_settings"
 
@@ -27,11 +25,6 @@ KEYS = {
     "countdowns": (countdowns.CONFIG_KEY, [], None),
     "optimize_reminder": (optimize_reminder.CONFIG_KEY, optimize_reminder.DEFAULT, None),
 }
-
-# Keys only a server with this feature can keep: an older one refuses an unknown value over
-# 1024 bytes, which a countdown list can exceed.
-NEEDS = {"countdowns": countdowns.FEATURE}
-
 
 # Synced settings that belong to the account, not the computer: countdowns name the player's
 # own exams and decks, and the optimize reminder's snooze or dismissal holds when the player
@@ -164,16 +157,11 @@ def turned_on(config, values):
     return SWITCH in values and values[SWITCH] is not False and not enabled(config)
 
 
-def synced(features):
-    """The keys this server can keep."""
-    return [key for key in KEYS if NEEDS.get(key, FEATURE) in features]
-
-
-def plan(config, remote, keys=tuple(KEYS)):
-    """The config values to apply, the change times to keep and the body to send for `keys`,
-    from the server's `settings`."""
+def plan(config, remote):
+    """The config values to apply, the change times to keep and the body to send, from the
+    server's `settings`."""
     updates, changed, push = {}, {}, {}
-    for key in keys:
+    for key in KEYS:
         name, default, _ = KEYS[key]
         value, stamp = local(config, key)
         found = remote.get(key)
@@ -194,12 +182,9 @@ def _entry(found):
 
 def run(api, config):
     """Reads the server's settings, sends newer local ones and returns (config values to apply,
-    change times), or None when this server does not sync settings. Runs in the background."""
-    features = api.capabilities()
-    if FEATURE not in features:
-        return None
+    change times). Runs in the background."""
     answer = api._request(path(api))
-    updates, changed, push = plan(config, _settings(answer), synced(features))
+    updates, changed, push = plan(config, _settings(answer))
     if not push:
         return updates, changed
 

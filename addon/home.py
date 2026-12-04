@@ -871,7 +871,7 @@ def finish_session():
 
 
 def load_capabilities(api):
-    """Learns, in the background, which features the player's server has."""
+    """Learns, in the background, which features the player's server has and its main address."""
     if not api.configured:
         return
     request = _begin_request(_Job.CAPABILITIES, api)
@@ -893,9 +893,10 @@ def load_capabilities(api):
 
 
 def move_to_main_address(api, main):
-    """Moves a player saved at an older address of their server to its main address `main`,
-    once one signed-in request with their token works there (the device list, which needs it). Keeps the saved address when it
-    does not, and says nothing either way."""
+    """Moves a player that add-on 14 or 15 left at an older address of their server to its main
+    address `main`, once one signed-in request with their token works there (the device list,
+    which needs it). Keeps everything at the saved address when it does not, or offline, so the
+    next profile open tries again. Says nothing either way."""
     if not address.should_move(api.base, main):
         return
     request = _begin_request(_Job.MOVE, api)
@@ -904,6 +905,7 @@ def move_to_main_address(api, main):
     there = Client(main, api.name, api.token, api.language)
 
     def done(future):
+        # Only the account and profile that asked move, and only after the proof.
         if not _finish_request(_Job.MOVE, request):
             return
         try:
@@ -911,6 +913,8 @@ def move_to_main_address(api, main):
         except Exception as e:
             print("ankiquest main address:", e)
             return
+
+        # The records kept per address (upload and inbox cursors among them) move before the address.
         address.move_profile(mw.pm.profile, api.base, there.base)
         values = {"url": there.base}
         shown = addon().config().get(SETUP_SHOWN)
@@ -934,27 +938,8 @@ def known_features(api):
     return known[1] if known is not None and known[0] == api.base else None
 
 
-def server_has(api, feature):
-    """Whether the player's server is known to name `feature` at /api/capabilities. False until
-    the answer, loaded when the profile opens, is in."""
-    return feature in (known_features(api) or ())
-
-
-def server_celebrates_goal(api):
-    """Whether the server turns a reached daily goal into a win with its own celebration.
-
-    Only a server known to lack wins leaves the goal to the add-on. Until the answer is in,
-    the server is trusted: it celebrates once the reviews arrive.
-    """
-    features = known_features(api)
-    if features is None:
-        load_capabilities(api)
-        return True
-    return "wins" in features
-
-
 def celebrate(summary):
-    """Shows the once-a-day streak or goal celebration, with the session in it. True when shown."""
+    """Shows the once-a-day streak celebration, with the session in it. True when shown."""
     if not addon().config().get("goal_celebrations", True):
         return False
     try:
@@ -962,21 +947,16 @@ def celebrate(summary):
     except Exception as e:
         print("ankiquest goal:", e)
         return False
-    earned, record = goals.claim(
-        status, mw.pm.profile.get(CELEBRATED_KEY), server_celebrates_goal(addon().client()),
-    )
+    earned, record = goals.claim(status, mw.pm.profile.get(CELEBRATED_KEY))
     if earned is None:
         return False
     mw.pm.profile[CELEBRATED_KEY] = record
-    topics = ["secured", "goal"] if earned == goals.BOTH else ["secured" if earned == goals.MINIMUM else "goal"]
-    items = [{
-        "key": "%s:%d" % (topic, status.day), "topic": topic,
-        "title": _streak_title(summary) if topic == "secured" else goals.celebration_title(goals.GOAL, tr),
-        "body": goals.celebration_text(goals.MINIMUM if topic == "secured" else goals.GOAL, status, tr),
+    addon()._moments._offer(addon().client(), [{
+        "key": "secured:%d" % status.day, "topic": "secured",
+        "title": _streak_title(summary), "body": goals.celebration_text(status, tr),
         "at": summary["finished_at"], "local": True, "summary": summary,
         "streak": (status.verdict or {}).get("streak"),
-    } for topic in topics]
-    addon()._moments._offer(addon().client(), items, summary)
+    }], summary)
     return True
 
 

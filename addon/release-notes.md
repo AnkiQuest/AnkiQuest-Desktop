@@ -28,6 +28,8 @@ The AnkiQuest add-on for Anki: streaks, friends, leaderboards and moments, on th
 
 **Rate and report.** Tools → AnkiQuest ends with Rate AnkiQuest (on AnkiWeb or GitHub), AnkiQuest changelog, which shows these notes, and Report a bug. Settings credits Shigeyuki for Anki-tan.
 
+**Server.** This version needs the current AnkiQuest server. An older server shows "Update your AnkiQuest server" instead of leaving features out.
+
 **Anki 24.11.** This version needs Anki 24.11 or newer. On Anki 23.10, the GitHub updater continues to serve [addon-15](https://github.com/AnkiQuest/AnkiQuest-Desktop/releases/tag/addon-15).
 
 **Fixes.** A review on a freeze-protected day counts toward today instead of reading "not studied yet".
