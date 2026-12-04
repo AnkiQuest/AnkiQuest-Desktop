@@ -1,5 +1,6 @@
 """Home background replies belong to their starting account and profile."""
-from concurrent.futures import Future
+from concurrent.futures import Future, ThreadPoolExecutor
+from copy import copy
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -18,6 +19,81 @@ class HomeRequests(HeldTasks):
         future = Future()
         future.set_result(work())
         return lambda: done(future)
+
+    def test_network_jobs_use_their_captured_client(self):
+        reached = SimpleNamespace(mode="backlog", goal_done=True, reached=False)
+        there = SimpleNamespace(base="https://main.test", devices=Mock())
+        with patch.object(self.home, "Client", return_value=there), patch.object(
+            self.home.goal_ui, "goal_dialog", return_value=("cards", 50)
+        ):
+            self.home.load_capabilities(self.api)
+            self.home.move_to_main_address(self.api, there.base)
+            self.home.report_reached(self.api, reached, 20000)
+            self.home.restart_plan(self.api, SimpleNamespace(value=7), 20000)
+            self.home.open_goal_dialog()
+            self.home.sync_goal()
+        jobs = ("capabilities", "move", "report", "restart", "save", "sync")
+        self.assertEqual(len(jobs), len(self.tasks))
+
+        with ThreadPoolExecutor(max_workers=1) as pool, patch.object(self.home, "mw", object()), patch.object(
+            self.addon, "client", side_effect=AssertionError("worker requested the current add-on configuration")
+        ):
+            for name, (work, _) in zip(jobs, self.tasks):
+                with self.subTest(job=name):
+                    pool.submit(work).result()
+        self.api.server_info.assert_called_once_with()
+        there.devices.assert_called_once_with()
+        self.assertEqual(4, self.api._request.call_count)
+
+    def test_a_delayed_capability_check_cannot_replace_the_new_accounts_request(self):
+        new_api = copy(self.api)
+        new_api.token = "new-token"
+        self.addon.client = lambda: new_api
+        self.home.load_capabilities(new_api)
+        self.home.load_capabilities(self.api)
+        self.assertEqual(1, len(self.tasks))
+        self.finish()
+        self.assertEqual((new_api.base, frozenset()), self.home.local["capabilities"])
+
+    def test_queued_requests_skip_a_replaced_profile_before_sending(self):
+        self.home.load_capabilities(self.api)
+        self.home.sync_goal()
+        self.mw.pm.profile = {}
+        self.finish()
+        self.finish()
+        self.api.server_info.assert_not_called()
+        self.api._request.assert_not_called()
+
+    def test_goal_save_skips_a_changed_token_before_sending(self):
+        with patch.object(self.home.goal_ui, "goal_dialog", return_value=("cards", 50)):
+            self.home.open_goal_dialog()
+        self.api.token = "replacement"
+        self.finish()
+        self.api._request.assert_not_called()
+
+    def test_moving_server_retires_the_old_addresses_pending_goal(self):
+        there = SimpleNamespace(base="https://main.test", devices=Mock())
+        with patch.object(self.home, "Client", return_value=there):
+            self.home.move_to_main_address(self.api, there.base)
+        self.home.sync_goal()
+        self.finish()
+        self.assertEqual(there.base, self.settings["url"])
+        self.finish()
+        self.api._request.assert_not_called()
+
+    def test_goal_migration_rechecks_ownership_after_the_read(self):
+        self.settings["goal_cards"] = 80
+        self.settings["goal_mode"] = "cards"
+
+        def signed_out(_api):
+            self.home.clear_account()
+            return {"chosen": False}
+
+        with patch.object(self.home.goals, "fetch", side_effect=signed_out), patch.object(self.home.goals, "put") as put:
+            self.home.sync_goal()
+            self.finish()
+        put.assert_not_called()
+        self.assertEqual(80, self.settings["goal_cards"])
 
     def test_capabilities_cannot_arrive_in_another_profile(self):
         self.home.load_capabilities(self.api)

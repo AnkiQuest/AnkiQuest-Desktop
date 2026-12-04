@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from enum import Enum, IntEnum, auto
 from http import HTTPStatus
 from pathlib import Path
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 import anki.lang
@@ -16,6 +17,9 @@ import anki.lang
 from aqt import gui_hooks, mw
 from aqt.qt import QAction, QApplication, QKeySequence, QMenu, QTimer
 from aqt.utils import openLink, tooltip
+
+if TYPE_CHECKING:
+    from aqt.qt import QMessageBox
 
 from . import board, delivery, heatmap_ui, home, notify, ui, updates, web
 from . import companion_ui, greeting, inbox_ui, moments, moments_ui, moods, reveal_ui, share, sharing
@@ -143,6 +147,16 @@ class _PollFailure:
 
 
 @dataclass(frozen=True, eq=False)
+class _AskingUpdate:
+    box: "QMessageBox"
+
+
+@dataclass(frozen=True, eq=False)
+class _DownloadingUpdate:
+    folder: tempfile.TemporaryDirectory
+
+
+@dataclass(frozen=True, eq=False)
 class _WelcomeWait:
     """Aki's greeting or the sign-in offer, waiting until `profile`'s screen is free."""
     profile: dict
@@ -165,6 +179,8 @@ class _CountdownOffer(Enum):
 state = {
     # Idle, uploading, waiting for a retry, or holding the last failure.
     "upload": None,
+    # Idle (None), asking the player, or downloading the accepted update.
+    "update_offer": None,
     # A poll belongs to one open profile and credential.
     "polling": None,
     "poll_failure": None,
@@ -466,6 +482,7 @@ def _request_upload(request, *, attempts=0):
 
     # Capture the collection and profile before scheduling any work.
     col, prefs = mw.col, mw.pm.profile
+    manager, taskman = mw.pm, mw.taskman
     target = UploadTarget(col, prefs, (api.base, api.user, api.token))
     upload = state["upload"] = Uploading(target, request, attempts)
     saved = _upload_prefs(api)
@@ -497,7 +514,7 @@ def _request_upload(request, *, attempts=0):
             tooltip(tr("%s of %s reviews uploaded") % (sent, total))
 
     def check_target():
-        if state["upload"] is not upload or mw.col is not col or mw.pm.profile is not prefs:
+        if state["upload"] is not upload or manager.profile is not prefs:
             raise RuntimeError("AnkiQuest connection changed during upload")
 
     def remember_decks(records):
@@ -547,12 +564,12 @@ def _request_upload(request, *, attempts=0):
             conquest_decks.update(found)
             if found:
                 # Keep what this successful batch noticed even if a later batch fails.
-                mw.taskman.run_on_main(lambda records=dict(found): remember_decks(records))
+                taskman.run_on_main(lambda records=dict(found): remember_decks(records))
             first = False
             next_restore += len(extra)
             sent_count += len(sent)
             if history and sent:
-                mw.taskman.run_on_main(lambda count=sent_count: progress(count, max(count, total)))
+                taskman.run_on_main(lambda count=sent_count: progress(count, max(count, total)))
             if not full:
                 check = resend_history(start) if resend_due else None
                 return max(known, mark), sorted(present), profile, sent_count, conquest_decks, check
@@ -572,7 +589,7 @@ def _request_upload(request, *, attempts=0):
         check_target()
         features = home.known_features(api)
         if features is None:
-            mw.taskman.run_on_main(lambda: home.load_capabilities(api))
+            taskman.run_on_main(lambda: home.load_capabilities(api) if target.current(client()) else None)
             return ease_resend.Check.UNKNOWN
         if ease_resend.FEATURE not in features:
             return ease_resend.Check.UNSUPPORTED
@@ -1349,21 +1366,43 @@ def on_profile_open():
     _moments._transition(mw.state, None)
 
 
+def _update_pending(quiet):
+    offer = state["update_offer"]
+    if offer is None:
+        return False
+    if not quiet:
+        if isinstance(offer, _AskingUpdate):
+            offer.box.show()
+            offer.box.raise_()
+            offer.box.activateWindow()
+        else:
+            tooltip(tr("Downloading the AnkiQuest update…"))
+    return True
+
+
 def check_updates(quiet=True):
     # Builds without --updates github (AnkiWeb, local copies) never look for updates.
     if updates.SOURCE is not updates.UpdateSource.GITHUB:
+        return
+    # A manual check brings the open offer forward or reports the download in progress.
+    if _update_pending(quiet):
         return
     # The packager writes version.json next to build.json, so a GitHub build always has one.
     current = updates.installed(ADDON_DIR)
     if current is None:
         return
     channel = config().get("update_channel", "stable")
+    profile = mw.pm.profile
+    if profile is None:
+        return
 
     from anki.utils import int_version
 
     point = int_version()
 
     def done(future):
+        if mw.pm.profile is not profile or _update_pending(quiet):
+            return
         try:
             candidate = future.result()
         except Exception as e:
@@ -1374,7 +1413,7 @@ def check_updates(quiet=True):
             if not quiet:
                 tooltip(tr("AnkiQuest is up to date (%s).") % updates.label(current))
             return
-        if updates.refused(mw.pm.profile, candidate, point):
+        if updates.refused(profile, candidate, point):
             # A remembered refusal keeps quiet checks silent, but a manual check says
             # why nothing is offered instead of claiming to be up to date.
             if not quiet:
@@ -1396,26 +1435,62 @@ def maybe_check_updates():
 
 
 def offer_update(candidate, point):
-    from aqt.utils import askUser
+    from aqt.qt import QMessageBox, Qt
 
-    if not askUser(tr("%s is available. Install it now? Anki needs a restart afterwards.") % updates.label(candidate)):
+    profile = mw.pm.profile
+    if profile is None or state["update_offer"] is not None:
         return
-    target = Path(tempfile.gettempdir()) / "ankiquest-update.ankiaddon"
+    buttons = QMessageBox.StandardButton
+    message = tr("%s is available. Install it now? Anki needs a restart afterwards.") % updates.label(candidate)
+    box = QMessageBox(QMessageBox.Icon.Question, "AnkiQuest", message, buttons.Yes | buttons.No, mw)
+    box.setWindowModality(Qt.WindowModality.NonModal)
+    box.setDefaultButton(buttons.Yes)
+    asking = state["update_offer"] = _AskingUpdate(box)
+
+    def finished(choice):
+        box.deleteLater()
+        if state["update_offer"] is asking:
+            state["update_offer"] = None
+            if choice == buttons.Yes and mw.pm.profile is profile:
+                _download_update(candidate, point, profile)
+
+    # A modeless question returns to Anki's existing event loop while profile work finishes.
+    box.finished.connect(finished)
+    box.show()
+
+
+def _download_update(candidate, point, profile):
+    download = state["update_offer"] = _DownloadingUpdate(tempfile.TemporaryDirectory(prefix="ankiquest-update-"))
+    target = Path(download.folder.name) / "update.ankiaddon"
 
     def done(future):
         try:
+            if state["update_offer"] is not download or mw.pm.profile is not profile:
+                return
             path = future.result()
         except Exception as e:
             failed(tr("AnkiQuest: could not download the update (%s)"), e)
-            return
-        install_update(path, candidate, point)
+        else:
+            install_update(path, candidate, point)
+        finally:
+            if state["update_offer"] is download:
+                state["update_offer"] = None
+            download.folder.cleanup()
 
     mw.taskman.run_in_background(lambda: updates.download(candidate["url"], target), done)
 
 
+def _close_profile_work():
+    # Invalidate queued work before Anki closes or replaces its collection.
+    state["upload"] = None
+    offer, state["update_offer"] = state["update_offer"], None
+    if isinstance(offer, _AskingUpdate):
+        offer.box.reject()
+
+
 def install_update(path, candidate, point):
     from aqt.addons import AddonMeta, InstallError
-    from aqt.utils import showInfo
+    from aqt.utils import show_info
     from zipfile import BadZipFile, ZipFile
 
     # Anki's installer replaces the files before reporting incompatibility.
@@ -1435,7 +1510,7 @@ def install_update(path, candidate, point):
     if isinstance(result, InstallError):
         tooltip(tr("AnkiQuest: the update could not be installed (%s)") % result.errmsg)
         return
-    showInfo(tr("AnkiQuest was updated. Restart Anki to use the new version."))
+    show_info(tr("AnkiQuest was updated. Restart Anki to use the new version."), parent=mw)
 
 
 def on_answer(_reviewer, card, _ease):
@@ -1491,6 +1566,7 @@ gui_hooks.profile_will_close.append(copies_ui.clear_account)
 gui_hooks.profile_will_close.append(preview.clear_account)
 gui_hooks.profile_will_close.append(lambda: _delivery._clear())
 gui_hooks.profile_will_close.append(_end_welcome)
+gui_hooks.profile_will_close.append(_close_profile_work)
 
 
 def current_companion():

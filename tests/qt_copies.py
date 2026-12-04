@@ -48,6 +48,30 @@ class Copies(unittest.TestCase):
     def button(self, text):
         return next(button for button in self.holder.findChildren(QPushButton) if button.text() == text)
 
+    def test_profile_open_poll_uses_its_captured_account_in_the_worker(self):
+        window = SimpleNamespace(col=self.parent.col, pm=self.parent.pm, taskman=self.parent.taskman)
+        ui.state["mw"] = window
+        ui.poll(quiet=True)
+        work, done = self.tasks.pop()
+        future = Future()
+        current_account = Mock(side_effect=AssertionError("worker read the current account"))
+        with patch.dict(vars(window), clear=True), patch.dict(ui.state, {"client": current_account}):
+            future.set_result(work())
+        done(future)
+        self.api._request.assert_called_once()
+
+    def test_profile_close_prevents_a_queued_inbox_request(self):
+        ui.poll(quiet=True)
+        ui.clear_account()
+        self.finish()
+        self.api._request.assert_not_called()
+
+    def test_a_queued_poll_cannot_send_with_a_replaced_token(self):
+        ui.poll(quiet=True)
+        self.api.token = "replacement"
+        self.finish()
+        self.api._request.assert_not_called()
+
     def test_a_load_for_the_same_account_in_another_profile_is_discarded(self):
         loaded = Mock()
         ui._load(self.api, loaded)
