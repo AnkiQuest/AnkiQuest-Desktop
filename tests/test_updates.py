@@ -2,6 +2,7 @@
 
 import json
 import tempfile
+from concurrent.futures import Future
 from http import HTTPStatus
 import unittest
 from pathlib import Path
@@ -219,6 +220,19 @@ class UpdateOwnership(unittest.TestCase):
             self.addon.maybe_check_updates()
             self.addon.updates.available.assert_called_once_with("stable", ANKI_23_10)
             self.addon.offer_update.assert_called_once()
+
+    def test_check_finishing_after_a_profile_switch_discards_the_offer(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.installed(folder)
+            self.addon.updates.SOURCE = self.addon.updates.UpdateSource.GITHUB
+            self.mw.taskman.run_in_background = Mock()
+            self.addon.maybe_check_updates()
+            work, done = self.mw.taskman.run_in_background.call_args.args
+            result = Future()
+            result.set_result(work())
+            self.mw.pm.profile = {}
+            done(result)
+            self.addon.offer_update.assert_not_called()
 
 
 class RefusedUpdates(unittest.TestCase):

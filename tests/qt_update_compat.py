@@ -82,7 +82,8 @@ class UpdateCompatibility(unittest.TestCase):
                 "updates": updates,
             }
             exec(compile(ast.Module(body=[function], type_ignores=[]), "addon/__init__.py", "exec"), namespace)
-            show_info = scope.enter_context(patch("aqt.utils.showInfo"))
+            scope.enter_context(patch("aqt.utils.showInfo", side_effect=AssertionError("blocking restart notice")))
+            show_info = scope.enter_context(patch("aqt.utils.show_info"))
             candidate = {"release": 99, "nightly": 0, "commit": "deadbeef"}
             incoming = Path(folder) / "update.ankiaddon"
             incoming.write_bytes(archive(max(241100, _current_version + 1), "# needs newer Anki\n").getvalue())
