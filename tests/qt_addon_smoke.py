@@ -23,9 +23,10 @@ from aqt.forms.main import Ui_MainWindow
 from aqt.main import AnkiQt
 from aqt.profiles import ProfileManager
 from aqt.progress import ProgressManager
-from aqt.qt import QApplication, QMainWindow
+from aqt.qt import QApplication, QMainWindow, QMessageBox, QTimer, Qt
 from aqt.reviewer import Reviewer
 from aqt.taskman import TaskManager
+from qt_support import finish, queue
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGER = ROOT / "tools/package-addon/Cargo.toml"
@@ -45,6 +46,68 @@ def package(archive, *flags):
 
 
 class RealAnki(unittest.TestCase):
+    def check_update_offer(self, addon, mw):
+        candidate = {"release": 99, "nightly": 0, "commit": "", "url": "test-url"}
+        tasks = []
+        other_work = Mock()
+        downloaded = Mock(side_effect=lambda url, target: target)
+        with patch.object(mw.taskman, "run_in_background", queue(tasks)), \
+             patch.object(addon.updates, "download", downloaded), \
+             patch.object(addon, "install_update") as install, \
+             patch("aqt.utils.askUser", side_effect=AssertionError("blocking startup prompt")):
+            mw.taskman.run_in_background(lambda: None, other_work)
+            # The offer must return before even a queued GUI event can run.
+            tick = Mock()
+            QTimer.singleShot(0, tick)
+            addon.offer_update(candidate, 241100)
+            tick.assert_not_called()
+            box = next(box for box in mw.findChildren(QMessageBox) if box.isVisible())
+            self.assertEqual(Qt.WindowModality.NonModal, box.windowModality())
+            finish(tasks)
+            tick.assert_called_once()
+            other_work.assert_called_once()
+            self.assertTrue(box.isVisible())
+            with self.subTest("manual update check raises the existing offer"), \
+                    patch.object(box, "raise_") as raise_box, patch.object(box, "activateWindow") as activate, \
+                    patch.object(mw.taskman, "run_in_background") as extra:
+                addon.check_updates(quiet=False)
+                raise_box.assert_called_once_with()
+                activate.assert_called_once_with()
+                extra.assert_not_called()
+            box.button(QMessageBox.StandardButton.No).click()
+            self.assertEqual([], tasks)
+
+            addon.offer_update(candidate, 241100)
+            addon.offer_update(candidate, 241100)
+            visible = [box for box in mw.findChildren(QMessageBox) if box.isVisible()]
+            self.assertEqual(1, len(visible))
+            visible[0].button(QMessageBox.StandardButton.Yes).click()
+            self.assertEqual(1, len(tasks))
+            with self.subTest("manual check reports a pending download"), patch.object(addon, "tooltip") as notice, \
+                    patch.object(mw.taskman, "run_in_background") as extra:
+                addon.check_updates(quiet=True)
+                notice.assert_not_called()
+                addon.check_updates(quiet=False)
+                notice.assert_called_once_with(addon.tr("Downloading the AnkiQuest update…"))
+                extra.assert_not_called()
+            finish(tasks)
+            downloaded.assert_called_once()
+            install.assert_called_once_with(downloaded.call_args.args[1], candidate, 241100)
+            self.assertFalse(downloaded.call_args.args[1].parent.exists())
+
+            # Closing the profile first dismisses a question, then discards a late download.
+            addon.offer_update(candidate, 241100)
+            box = next(box for box in mw.findChildren(QMessageBox) if box.isVisible())
+            addon._close_profile_work()
+            self.assertFalse(box.isVisible())
+            self.assertEqual([], tasks)
+            addon.offer_update(candidate, 241100)
+            box = next(box for box in mw.findChildren(QMessageBox) if box.isVisible())
+            box.button(QMessageBox.StandardButton.Yes).click()
+            addon._close_profile_work()
+            finish(tasks)
+            install.assert_called_once()
+
     def test_conquest_labels_use_real_front_fields(self):
         from addon_loader import load_in_package
         conquests = load_in_package("aq_label_smoke", "conquests")
@@ -252,8 +315,23 @@ class RealAnki(unittest.TestCase):
                 self.assertEqual("AnkiQuest", module._tools.title())
                 # The installed build.json turns the update check on.
                 self.assertIs(module.updates.UpdateSource.GITHUB, module.updates.SOURCE)
+                self.check_update_offer(module, mw)
                 # Ten destinations, a separator, then Rate AnkiQuest, AnkiQuest changelog and Report a bug.
                 self.assertEqual(14, len(module._tools.actions()))
+                today = next(action for action in module._tools.actions() if action.text() == "Today")
+                api = Mock(configured=False, base="https://example.test", user="sam")
+                with patch.object(module, "client", return_value=api), patch.object(module, "open_account") as sign_in, \
+                        patch.object(mw, "moveToState") as move, patch.object(module.web, "open_page") as website:
+                    today.trigger()
+                    sign_in.assert_called_once_with()
+                    move.assert_not_called()
+                    api.configured = True
+                    today.trigger()
+                    move.assert_called_once_with("deckBrowser")
+                    sign_in.assert_called_once_with()
+                    website.assert_not_called()
+                    next(action for action in module._tools.actions() if action.text() == "Website").trigger()
+                    website.assert_called_once_with(mw, api, "/#sam", module.openLink, module.tooltip)
                 # The countdown search is one Anki accepts, escapes included.
                 for deck in ("Default", 'Math "Calc" 1_2*\\b'):
                     mw.col.find_cards(module.countdowns.search(deck, 3))
