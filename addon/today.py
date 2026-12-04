@@ -5,6 +5,7 @@ Callers hand in the collection; language.py owns display formatting.
 
 import re
 from collections import namedtuple
+from datetime import datetime, timedelta
 from html import escape
 from .language import _clock, plural
 
@@ -12,18 +13,7 @@ REVIEW_NOW, LEARNING_LATER, DONE, NOTHING = "review_now", "learning_later", "don
 PERIODS = ("hour", "day", "week", "month", "year", "all")
 DEFAULT_PERIOD = "week"
 MAX_SESSION_MS = 24 * 3_600_000
-DAY_MS = 86_400_000
-HOUR_MS = 3_600_000
-MINUTE_MS = 60_000
-
-# How far back the night rule looks for first reviews; more than its 14 studied days.
-FIRST_REVIEWS_WINDOW_MS = 60 * DAY_MS
-
-# The first review of each study day: the day is counted from the rollover in local time.
-FIRST_REVIEWS_SQL = (
-    "select min(id) from revlog where id > ? and ease > 0 and type < 4 "
-    "group by (id - ?) / %d order by 1" % DAY_MS
-)
+_GRADED = "ease > 0 and type < 4"
 
 NEXT_LEARNING_SQL = (
     "select case when odid != 0 then odid else did end, count(*), min(due) from cards "
@@ -250,11 +240,25 @@ def session_body(summary, translate=lambda value: value):
     )
 
 
-def first_reviews(col, now_ms, offset_west_min, rollover_hour, days, local_time):
-    """The local times (HH:MM, by `local_time`) of the first review on each of the last `days`
-    studied days before today, oldest first, for the night rule (moods.Night)."""
-    shift = offset_west_min * MINUTE_MS + rollover_hour * HOUR_MS
-    today_starts = (now_ms - shift) // DAY_MS * DAY_MS + shift
-    ids = col.db.list(FIRST_REVIEWS_SQL, now_ms - FIRST_REVIEWS_WINDOW_MS, shift)
-    earlier = [review_id for review_id in ids if review_id < today_starts]
-    return tuple(local_time(review_id) for review_id in earlier[-days:])
+def _rollover_ms(when, hour):
+    """The start of this study day, using the offset on the date of the local rollover."""
+    boundary = when.replace(hour=hour, minute=0, second=0, microsecond=0, fold=0)
+    while boundary.timestamp() > when.timestamp():
+        boundary -= timedelta(days=1)
+    return int(boundary.timestamp() * 1000)
+
+
+def first_reviews(col, now, rollover_hour, days):
+    """First graded answers on the last studied days before today, in local time, oldest first."""
+    before = _rollover_ms(now, rollover_hour)
+    first_times = []
+    for _ in range(days):
+        # Revlog IDs are indexed timestamps. Jump directly to a studied day across long gaps.
+        latest = col.db.scalar(f"select max(id) from revlog where id < ? and {_GRADED}", before)
+        if latest is None:
+            break
+        last_answer = datetime.fromtimestamp(latest / 1000, now.tzinfo)
+        before = _rollover_ms(last_answer, rollover_hour)
+        first = col.db.scalar(f"select min(id) from revlog where id between ? and ? and {_GRADED}", before, latest)
+        first_times.append(datetime.fromtimestamp(first / 1000, now.tzinfo).strftime("%H:%M"))
+    return tuple(reversed(first_times))

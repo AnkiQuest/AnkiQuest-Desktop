@@ -208,21 +208,20 @@ def _served_goal(profile):
     return moods.Goal.REACHED if served is True else moods.Goal.OPEN
 
 
-def _local_time(ms):
-    return datetime.fromtimestamp(ms / 1000).strftime("%H:%M")
-
-
 def night_inputs(view):
     """The night rule's inputs for a displayed profile (moods.Night); None when the collection
     cannot be read, which leaves the night rule out."""
+    yesterday = moods.yesterday((view or {}).get("heatmap"))
+    if yesterday is not moods.Yesterday.COUNTED or moods.day_state(view) != moods.PENDING:
+        return None
     try:
-        rollover = int(mw.col.get_config("rollover", 4))
-        now = now_ms()
-        first = today.first_reviews(mw.col, now, offset_west_min(), rollover, moods.RECENT_DAYS, _local_time)
+        rollover = _day_start_hour()
+        now = datetime.fromtimestamp(now_ms() / 1000)
+        first = today.first_reviews(mw.col, now, rollover, moods.RECENT_DAYS)
     except Exception as e:
         print("ankiquest night:", e)
         return None
-    return moods.Night(_local_time(now), rollover, first, moods.yesterday((view or {}).get("heatmap")))
+    return moods.Night(now.strftime("%H:%M"), rollover, first, yesterday)
 
 
 def _debug():

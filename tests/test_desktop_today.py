@@ -7,9 +7,11 @@ import sys
 import time
 import unittest
 from concurrent.futures import Future
+from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
+from zoneinfo import ZoneInfo
 
 from addon_loader import ADDON, fake_anki, load_in_package, load_module
 
@@ -467,11 +469,42 @@ class SessionTests(unittest.TestCase):
 
 
 class FirstReviewTests(unittest.TestCase):
+    def first_times(self, now, rows, limit=14):
+        db = database()
+        self.addCleanup(db.close)
+        db.executemany("insert into revlog values (?, 1, ?, ?, 1)", [
+            (int(when.timestamp() * 1000), ease, kind) for when, ease, kind in rows
+        ])
+        return today.first_reviews(collection(db, node(0)), now, 4, limit)
+
+    def test_sparse_study_history_uses_the_most_recent_studied_days(self):
+        now = datetime(2026, 3, 15, 12, tzinfo=timezone.utc)
+        first = [(now - timedelta(days=ago)).replace(hour=10) for ago in (66, 30, 1)]
+        rows = [(when, 3, 1) for when in first]
+        rows += [(first[0] - timedelta(hours=1), 0, 1), (first[1] - timedelta(hours=1), 3, 4),
+                 (first[2] + timedelta(hours=1), 3, 1), (now, 3, 1)]
+        times = self.first_times(now, rows)
+        self.assertEqual(("10:00", "10:00", "10:00"), times)
+        self.assertEqual(moods.after_rollover("10:00", 4), moods.usual_first_study(times, 4))
+
+    def test_berlin_rollover_uses_the_offset_on_the_review_date(self):
+        zone = ZoneInfo("Europe/Berlin")
+        now = datetime(2026, 11, 2, 9, tzinfo=zone)
+        rows = [(datetime(2026, 10, 20, hour, 30, tzinfo=zone), 3, 1) for hour in (3, 4)]
+        self.assertEqual(("03:30", "04:30"), self.first_times(now, rows))
+
+    def test_only_the_fourteen_latest_studied_days_count(self):
+        now = datetime(2026, 3, 15, 12, tzinfo=timezone.utc)
+        rows = [((now - timedelta(days=age * 7)).replace(hour=10, minute=age), 3, 1)
+                for age in range(1, 16)]
+        expected = tuple(f"10:{age:02d}" for age in range(14, 0, -1))
+        self.assertEqual(expected, self.first_times(now, rows))
+
     def test_the_first_review_of_each_earlier_study_day(self):
         # Study days start at the rollover (4 h, UTC here): a review at 03:00 belongs to the day
         # before. Today's own reviews and answers without an ease are left out, and only the
         # last `days` days count.
-        day, hour = today.DAY_MS, today.HOUR_MS
+        day, hour = 86_400_000, 3_600_000
         base = 400 * day
         db = database()
         db.executemany("insert into revlog values (?, ?, ?, ?, ?)", [
@@ -481,10 +514,9 @@ class FirstReviewTests(unittest.TestCase):
             (base + 3 * day + 6 * hour, 1, 3, 1, 1),
         ])
         col = collection(db, node(0))
-        now = base + 3 * day + 12 * hour
-        local = lambda ms: "%02d:%02d" % (ms % day // hour, ms % hour // 60_000)
-        self.assertEqual(("09:00", "07:00"), today.first_reviews(col, now, 0, 4, 14, local))
-        self.assertEqual(("07:00",), today.first_reviews(col, now, 0, 4, 1, local))
+        now = datetime.fromtimestamp((base + 3 * day + 12 * hour) / 1000, timezone.utc)
+        self.assertEqual(("09:00", "07:00"), today.first_reviews(col, now, 4, 14))
+        self.assertEqual(("07:00",), today.first_reviews(col, now, 4, 1))
 
 
 class PanelTests(unittest.TestCase):
