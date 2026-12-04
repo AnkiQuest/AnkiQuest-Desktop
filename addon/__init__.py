@@ -840,7 +840,6 @@ def failed(template, error):
 
 
 def redraw():
-    home._refresh_toolbar()
     if mw.state == "deckBrowser":
         home.update_today_visit()
         mw.deckBrowser.refresh()
@@ -1538,10 +1537,17 @@ def add_action(title, handler, shortcut=None):
     return action
 
 
+def _open_today():
+    if not client().configured:
+        open_account()
+    elif mw.col is not None:
+        mw.moveToState("deckBrowser")
+
+
 # Keep one Tools entry; deck-copy counts update their action inside the same submenu.
 _tools = QMenu("AnkiQuest", mw)
 mw.form.menuTools.addAction(_tools.menuAction())
-add_action(tr("Today"), lambda: open_page(board.PAGES["today"]))
+add_action(tr("Today"), _open_today)
 add_action(tr("Inbox"), open_inbox, inbox_ui.SHORTCUT)
 add_action(tr("Friends"), home._open_friends)
 add_action(tr("Countdowns"), open_countdowns)
