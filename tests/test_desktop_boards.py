@@ -121,8 +121,8 @@ class Boards(unittest.TestCase):
         self.mw.pm.profile["ankiquestBoardPeriod"] = "day"
         before = json.dumps(self.mw.pm.profile, sort_keys=True)
         query = data._chosen(self.mw.pm.profile, self.api)
-        request = self.home._BoardRequest(self.home.account(self.api), self.mw.pm.profile, query)
-        request.owns(self.api)
+        request = self.home._BoardRequest(self.home.account(self.api), self.mw.pm, query)
+        self.assertTrue(request.owns(self.api))
         self.assertEqual(before, json.dumps(self.mw.pm.profile, sort_keys=True))
 
     def test_the_board_view_moves_the_old_period_to_the_account(self):
