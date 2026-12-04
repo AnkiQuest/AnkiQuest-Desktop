@@ -39,6 +39,7 @@ from .client import (
     ServerError,
     Client,
     check_deletes,
+    late_stamped,
     offset_west_min,
     reconcile,
     rows_to_reviews,
@@ -506,7 +507,6 @@ def _request_upload(request, *, attempts=0):
     window_start = now_ms - UNDO_WINDOW_MS
     recent = {i for i in saved.get("recent", []) if i > window_start}
     shared = set(saved.get("shared", [])) if not history else set()
-    stamps = review_offsets.journal(prefs)
     known_decks = dict(deck_names._state(prefs, api).get("conquests", {}))
 
     def progress(sent, total):
@@ -521,10 +521,21 @@ def _request_upload(request, *, attempts=0):
         if target.current(client()):
             deck_names._remember(prefs, api, records)
 
+    def find_answers():
+        # Answers whose lookup has not run or failed are looked up here, before the rows are stamped.
+        try:
+            return review_offsets.find(review_offsets.pending(prefs), col.db)
+        except Exception as error:
+            print("ankiquest review offset:", error)
+            return {}
+
     def work():
         check_target()
+        answers = find_answers()
+        stamps = review_offsets.with_found(review_offsets.journal(prefs), answers)
         window = col.db.all(WINDOW_SQL, window_start)
         present, candidates, restored = reconcile(window, recent, start, mark)
+        restored += late_stamped(col.db, stamps, start, restored)
         deleted = check_deletes(col.db, present, candidates)
         total = col.db.scalar(COUNT_SQL, start) if history else 0
         known = start
@@ -571,18 +582,21 @@ def _request_upload(request, *, attempts=0):
             if history and sent:
                 taskman.run_on_main(lambda count=sent_count: progress(count, max(count, total)))
             if not full:
-                check = resend_history(start) if resend_due else None
-                return max(known, mark), sorted(present), profile, sent_count, conquest_decks, check
+                check = resend_history(start, stamps) if resend_due else None
+                through = max(known, mark)
+                # Only the offsets this upload saw are done; the answer's lookup may add more meanwhile.
+                covered = {row for row in stamps if row <= through}
+                return through, sorted(present), profile, sent_count, conquest_decks, check, answers, covered
 
-    def resend_history(start):
+    def resend_history(start, stamps):
         # A failed resend must not undo the upload before it; it is tried on a later upload.
         try:
-            return resend_rows(start)
+            return resend_rows(start, stamps)
         except Exception as error:
             print("ankiquest ease resend:", error)
             return ease_resend.Check.FAILED
 
-    def resend_rows(start):
+    def resend_rows(start, stamps):
         # An older server drops the button, so the resend waits until it names the feature.
         # Reads the features cached at profile open; makes no request. On a miss it starts that
         # load on the main thread, and UNKNOWN has the next upload check again.
@@ -626,7 +640,7 @@ def _request_upload(request, *, attempts=0):
 
     def uploaded(result):
         # Advance the mark only after the whole upload was accepted.
-        through, present, profile, sent, conquest_decks, check = result
+        through, present, profile, sent, conquest_decks, check, answers, covered = result
         if resend_due:
             ease_resend.save(saved, ease_resend.finish(resending, check))
         uploaded_at = int(time.time() * 1000)
@@ -635,7 +649,8 @@ def _request_upload(request, *, attempts=0):
         deck_names._remember(prefs, api, conquest_decks)
         if resync:
             saved["resynced_day"] = day
-        review_offsets.prune(prefs, through, uploaded_at)
+        review_offsets.settle(prefs, answers)
+        review_offsets.prune(prefs, covered, uploaded_at)
         keep_goal(profile)
         redraw()
         if history:
@@ -1515,11 +1530,28 @@ def install_update(path, candidate, point):
 def on_answer(_reviewer, card, _ease):
     """Remembers the time zone the answer was made in, then uploads it."""
     try:
-        answered = mw.col.db.scalar("select max(id) from revlog where cid = ?", card.id)
-        review_offsets.record(mw.pm.profile, answered, int(time.time() * 1000))
+        _journal_answer(card)
     except Exception as e:
         print("ankiquest review offset:", e)
     refresh(True)
+
+
+def _journal_answer(card):
+    """Notes the answer in the profile at once, and finds its revlog row in the background:
+    whether or not anything can upload, as a later upload stamps it."""
+    prefs, col = mw.pm.profile, mw.col
+    review_offsets.answered(prefs, card.id, getattr(card, "timer_started", None), int(time.time() * 1000))
+
+    def done(future):
+        try:
+            review_offsets.settle(prefs, future.result())
+        except Exception as e:
+            print("ankiquest review offset:", e)
+
+    # Only its done callback writes the profile, so the main thread stays the profile's only writer.
+    mw.taskman.run_in_background(
+        lambda: review_offsets.find(review_offsets.pending(prefs), col.db), done, uses_collection=True
+    )
 
 
 def on_sync():
