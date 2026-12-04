@@ -72,7 +72,7 @@ jobs:
       # Update both sets of downloads together, keeping the release URL in place.
       - name: Publish nightly
         if: github.ref == 'refs/heads/master'
-        uses: AnkiQuest/AnkiQuest-Dev/.github/actions/nightly-release@master
+        uses: AnkiQuest/Dev/.github/actions/nightly-release@master
         with:
           tag: addon-nightly
           title: Desktop add-on nightly

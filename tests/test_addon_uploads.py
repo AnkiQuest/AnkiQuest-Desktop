@@ -121,6 +121,19 @@ class UploadBatches(HeldTasks):
     def add_reviews(self, ids, ease=3):
         self.db.executemany("insert into revlog values (?, 1, ?, 1, 5000, 1, 3)", ((i, ease) for i in ids))
 
+    def test_profile_open_upload_reads_its_captured_collection(self):
+        review = self.now + 1
+        self.add_reviews([review])
+        self.addon._request_upload(self.addon.Refresh(False, self.addon.UploadMode.PROFILE_OPEN))
+        work, done = self.tasks.pop()
+        # A collection worker can schedule a main-thread callback; the window and profile are off limits.
+        with patch.object(self.addon, "mw", SimpleNamespace(taskman=self.mw.taskman)):
+            future = today.Future()
+            future.set_result(work())
+        done(future)
+        self.assertEqual([review], [row["id"] for row in self.api.upload.call_args.args[0]])
+        self.assertEqual(review, self.addon._upload_prefs(self.api)["through"])
+
     def test_each_review_carries_the_button_pressed(self):
         # The server counts a lapse by Again (ease 1), not by a negative interval, which
         # forks with intraday review intervals also log on a pass.

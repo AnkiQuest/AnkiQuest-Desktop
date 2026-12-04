@@ -3,6 +3,7 @@
 import json
 import re
 import shutil
+import sqlite3
 import subprocess
 import unittest
 from pathlib import Path
@@ -258,6 +259,19 @@ class SharedFixtureTests(unittest.TestCase):
             self.assertEqual(set(case["window"]), present)
             self.assertEqual(case["deleted"], deleted, case)
             self.assertEqual(case["restored"], [row[0] for row in restored], case)
+
+    def test_late_stamped_rows_are_the_uploaded_ones_not_sent_again_anyway(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.execute("create table revlog (id integer primary key, cid, lastIvl, ivl, time, type, ease)")
+        # More rows than one query takes; row 2 is a manual reschedule and never uploads.
+        late = range(1, client.ID_QUERY_SIZE + 10)
+        db.executemany("insert into revlog values (?, 1, 1, 3, 1000, ?, 3)", [(i, 4 if i == 2 else 1) for i in late])
+        reader = type("Db", (), {"all": lambda _self, sql, *args: db.execute(sql, args).fetchall()})()
+        stamps = {i: -60 for i in late} | {10_000: -60}
+        restored = [(3, 1, 1, 3, 1000, 1, 3)]
+        rows = client.late_stamped(reader, stamps, client.ID_QUERY_SIZE, restored)
+        self.assertEqual([1, *range(4, client.ID_QUERY_SIZE + 1)], [row[0] for row in rows])
 
     def test_review_row(self):
         for case in FIXTURES["review_row"]:
