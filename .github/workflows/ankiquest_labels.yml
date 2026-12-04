@@ -44,10 +44,8 @@ jobs:
       contents: read
       issues: write # creates and updates labels
 
-  # A job named scan: the rulesets require that check name, which a job calling
-  # a reusable workflow would not report. Skipped in merge groups, which counts
-  # as passing.
-  scan:
+  # Update conflict labels. The read-only workflow owns the required scan.
+  conflict-labels:
     if: >-
       github.repository_owner == 'AnkiQuest'
       && (contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event_name)
