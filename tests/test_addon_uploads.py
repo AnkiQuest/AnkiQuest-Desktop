@@ -29,9 +29,8 @@ class HeldTasks(unittest.TestCase):
         self.api.upload = Mock(return_value={"feedback": {"status": "+5 XP"}})
         self.addon.tooltip = Mock()
         self.mw.taskman.run_on_main = lambda work: work()
-        # The history was already resent with the button, so no upload owes a resend.
-        resend = self.addon.ease_resend
-        resend.save(self.addon._upload_prefs(self.api), resend.Resend.DONE)
+        # The features the profile learned when it opened: none, so no upload owes a resend.
+        self.home.local["capabilities"] = (self.api.base, frozenset())
 
     def run_task(self, work, done, uses_collection=False):
         self.tasks.append((work, done))

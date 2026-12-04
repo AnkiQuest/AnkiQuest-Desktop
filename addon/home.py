@@ -10,9 +10,9 @@ from html import escape
 
 from aqt import gui_hooks, mw
 
-from . import countdowns, day_verdict, deck_moments, deck_names, goal_ui, goals, heatmap_ui, mood_debug, moods, today
+from . import address, countdowns, day_verdict, deck_moments, deck_names, goal_ui, goals, heatmap_ui, mood_debug, moods, today
 from .board import _day_label
-from .client import offset_west_min
+from .client import Client, offset_west_min
 from .deck_completion import deck_snapshots, study_day
 from .language import plural, tr
 from . import board_data, board_pictures, progress_ui
@@ -55,6 +55,7 @@ local = {
     "restarted": None,
     "requests": {},
     "goal_request": None,
+    "capabilities": None,
     "progress": None,
     "browser_buttons": set(),
     "board_window": None,
@@ -87,6 +88,8 @@ class _Request:
 
 class _Job(Enum):
     REPORT = auto()
+    CAPABILITIES = auto()
+    MOVE = auto()
     RESTART = auto()
     SAVE_GOAL = auto()
 
@@ -862,6 +865,73 @@ def finish_session():
         recap(summary)
 
 
+def load_capabilities(api):
+    """Learns, in the background, which features the player's server has and its main address."""
+    if not api.configured:
+        return
+    request = _begin_request(_Job.CAPABILITIES, api)
+    if request is None:
+        return
+
+    def done(future):
+        if not _finish_request(_Job.CAPABILITIES, request):
+            return
+        try:
+            features, public_url = future.result()
+        except Exception as e:
+            print("ankiquest capabilities:", e)
+            return
+        local["capabilities"] = (api.base, features)
+        move_to_main_address(api, address.main_address({"public_url": public_url}))
+
+    mw.taskman.run_in_background(lambda: api.server_info() if _owns_request(_Job.CAPABILITIES, request) else None, done)
+
+
+def move_to_main_address(api, main):
+    """Moves a player that add-on 14 or 15 left at an older address of their server to its main
+    address `main`, once one signed-in request with their token works there (the device list,
+    which needs it). Keeps everything at the saved address when it does not, or offline, so the
+    next profile open tries again. Says nothing either way."""
+    if not address.should_move(api.base, main):
+        return
+    request = _begin_request(_Job.MOVE, api)
+    if request is None:
+        return
+    there = Client(main, api.name, api.token, api.language)
+
+    def done(future):
+        # Only the account and profile that asked move, and only after the proof.
+        if not _finish_request(_Job.MOVE, request):
+            return
+        try:
+            future.result()
+        except Exception as e:
+            print("ankiquest main address:", e)
+            return
+
+        # The records kept per address (upload and inbox cursors among them) move before the address.
+        address.move_profile(mw.pm.profile, api.base, there.base)
+        values = {"url": there.base}
+        shown = addon().config().get(SETUP_SHOWN)
+        if shown:
+            values[SETUP_SHOWN] = address.move_shown(shown, api.base, there.base)
+        addon().save_config(values)
+        local["capabilities"] = (there.base, local["capabilities"][1]) if local["capabilities"] else None
+        local["board_account"] = None
+        if addon().state.get("companion_account") == account(api):
+            addon().state["companion_account"] = account(there)
+
+    mw.taskman.run_in_background(lambda: there.devices() if _owns_request(_Job.MOVE, request) else None, done)
+
+
+def known_features(api):
+    """The features of the player's server from the cached /api/capabilities answer; None until it
+    is in. Reads the slot once, so the base and the features are from the same answer: uploads
+    call this off the main thread, where the slot can change between two reads."""
+    known = local["capabilities"]
+    return known[1] if known is not None and known[0] == api.base else None
+
+
 def celebrate(summary):
     """Shows the once-a-day streak celebration, with the session in it. True when shown."""
     if not addon().config().get("goal_celebrations", True):
@@ -987,7 +1057,7 @@ def clear_account():
     _close_friends()
     _clear_requests()
     local.update(
-        goal_request=None, days=None, session=None, restarted=None,
+        goal_request=None, days=None, session=None, capabilities=None, restarted=None,
     )
     profile = mw.pm.profile
     if profile is not None:
@@ -1007,6 +1077,7 @@ def on_profile_open():
         local["timer"] = mw.progress.timer(BOARD_MS, refresh_board, repeat=True, parent=mw)
     refresh_board()
     sync_goal(prompt=True)
+    load_capabilities(addon().client())
 
 
 def install(module):

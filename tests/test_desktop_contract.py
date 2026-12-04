@@ -16,6 +16,7 @@ client, verdict, goals, boards, activity, inbox, share, conquests, notify = (
 )
 EXAMPLES = Path(__file__).resolve().parents[1] / "tests/api-examples"
 moment_share = load_in_package("desktop_contract", "moment_share")
+address = load_in_package("desktop_contract", "address")
 
 
 def example(name):
@@ -36,8 +37,9 @@ class Contracts(unittest.TestCase):
         route = path + ("?" + query if query else "")
         verb = method or ("POST" if data is not None else "GET")
         self.sent.append((verb, route, json.loads(data) if data is not None else None))
-        self.assertEqual("Bearer example-token", headers["Authorization"])
-        self.assertEqual("de", headers["Accept-Language"])
+        if path != "/api/capabilities":
+            self.assertEqual("Bearer example-token", headers["Authorization"])
+            self.assertEqual("de", headers["Accept-Language"])
         response = BytesIO((EXAMPLES / (self.routes[verb, route] + ".json")).read_bytes())
         response.status = HTTPStatus.OK
         response.headers = self.headers
@@ -51,6 +53,13 @@ class Contracts(unittest.TestCase):
                 moment_share._load(self.api, {"place": 2}, [])
         self.assertTrue(client.outdated(raised.exception))
         self.assertEqual(client.OUTDATED, inbox.failure("Couldn't load it (%s).", raised.exception))
+
+    def test_capabilities_name_the_button_and_an_https_main_address(self):
+        # The review_ease gate and the move from an old address (add-on 14 and 15) read these.
+        self.routes = {("GET", "/api/capabilities"): "capabilities"}
+        features, public_url = self.api.server_info()
+        self.assertIn("review_ease", features)
+        self.assertEqual("https://anki.example.test", address.main_address({"public_url": public_url}))
 
     def test_profile_and_upload_produce_the_same_confirmed_day(self):
         self.routes = {("GET", "/api/profile/hill"): "profile", ("POST", "/api/reviews/hill"): "upload"}

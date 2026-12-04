@@ -470,7 +470,8 @@ def _request_upload(request, *, attempts=0):
     initial_sync = "through" not in saved
 
     # The one resend of the history with the button (ease_resend) is checked on the uploads that
-    # already reach back (profile open, resync, history, first sync), not after each answer.
+    # already reach back (profile open, resync, history, first sync), not after each answer, unless
+    # it waits for the server's features.
     resend = ease_resend.load(saved)
     reaches_back = initial_sync or request.mode >= UploadMode.PROFILE_OPEN
     resend_due = ease_resend.due(resend, ease_resend.Reach.BACK if reaches_back else ease_resend.Reach.NEW)
@@ -562,7 +563,16 @@ def _request_upload(request, *, attempts=0):
             return ease_resend.Check.FAILED
 
     def resend_rows(start):
+        # An older server drops the button, so the resend waits until it names the feature.
+        # Reads the features cached at profile open; makes no request. On a miss it starts that
+        # load on the main thread, and UNKNOWN has the next upload check again.
         check_target()
+        features = home.known_features(api)
+        if features is None:
+            mw.taskman.run_on_main(lambda: home.load_capabilities(api))
+            return ease_resend.Check.UNKNOWN
+        if ease_resend.FEATURE not in features:
+            return ease_resend.Check.UNSUPPORTED
 
         # An upload from the first review already sent everything with the button.
         if start == 0:

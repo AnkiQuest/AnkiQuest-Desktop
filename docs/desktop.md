@@ -237,10 +237,10 @@ completion cannot clear it. Profile close and sign-out invalidate pending
 work; collection work keeps the original collection instead of reading a
 new `mw.col` when its queued worker starts.
 
-Home shares its private request owner across its goal requests. Copies
-shares one owner across polling, sending and offer actions, with a dialog
-lifetime for imports and dismissals. Preview owns both its collection and its
-cache. Inbox additionally owns a filter/row revision.
+Home shares its private request owner across goal, capability and address
+requests. Copies shares one owner across polling, sending and offer actions,
+with a dialog lifetime for imports and dismissals. Preview owns both its
+collection and its cache. Inbox additionally owns a filter/row revision.
 Keep these private implementations separate: one cross-module helper would
 need optional dialog, cache, query and row-revision rules and would hide the
 different lifetimes it is meant to protect.

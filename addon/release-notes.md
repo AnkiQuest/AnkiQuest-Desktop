@@ -20,7 +20,7 @@ The AnkiQuest add-on for Anki: streaks, friends, leaderboards and moments, on th
 
 **Conquered cards.** Conquest details count learning days, as on Android. A lapse counts only when you pressed Again: the add-on sends your review history once more, with the button pressed, to a server that stores it.
 
-**Sign-in.** Accounts with two-factor authentication ask for the authenticator or recovery code after the password; set it up on the website. Players signed in with a token from the server's configuration are asked to set a password. New accounts use ankiquest.org.
+**Sign-in.** Accounts with two-factor authentication ask for the authenticator or recovery code after the password; set it up on the website. Players signed in with a token from the server's configuration are asked to set a password. New accounts use ankiquest.org; saved accounts on the old address move there by themselves.
 
 **Notifications.** Streak warnings wait until your quiet hours end, with the same checks as on Android.
 

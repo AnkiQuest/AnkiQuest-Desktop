@@ -46,8 +46,13 @@ class Server(BaseHTTPRequestHandler):
         else:
             self.answer(401, {"error": "That code is not right.", "second_factor": True})
 
+    old_server = False
+
     def do_GET(self):
-        self.answer(404, None)
+        if self.path == "/api/capabilities" and not Server.old_server:
+            self.answer(200, {"version": 1, "features": ["share_cards", "wins", 3], "public_url": "https://anki.example.test"})
+        else:
+            self.answer(404, None)
 
     def answer(self, status, body):
         payload = b"" if body is None else json.dumps(body).encode()
@@ -123,6 +128,16 @@ class AccountTests(unittest.TestCase):
         self.assertEqual((refused.exception.status, str(refused.exception)), (401, "Username or password not recognized."))
         headers = Server.headers[-1]
         self.assertEqual((headers["Authorization"], headers["Accept-Language"]), ("Bearer device-token", "es"))
+
+    def test_capabilities_are_read_and_an_older_server_refuses(self):
+        api = self.client.Client(self.base, "ana", "device-token")
+        self.assertEqual((frozenset({"share_cards", "wins"}), "https://anki.example.test"), api.server_info())
+        Server.old_server = True
+        try:
+            with self.assertRaises(self.client.ServerError):
+                api.server_info()
+        finally:
+            Server.old_server = False
 
     def test_a_refusal_without_words_still_names_its_status(self):
         with self.assertRaises(self.client.ServerError) as missing:

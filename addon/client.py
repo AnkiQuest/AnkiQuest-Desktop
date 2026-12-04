@@ -222,6 +222,17 @@ class Client:
             headers["Authorization"] = "Bearer " + self.token
         return request_json(self.base + path, body, headers, method=method)
 
+    def server_info(self):
+        """The features this server names at /api/capabilities and its `public_url`, the main
+        address, when it names one (else None)."""
+        answer = request_json(self.base + "/api/capabilities")
+        features = answer.get("features") if isinstance(answer, dict) else None
+        url = answer.get("public_url") if isinstance(answer, dict) else None
+        return (
+            frozenset(name for name in features or () if isinstance(name, str)),
+            url if isinstance(url, str) else None,
+        )
+
     def rank(self, previous, week=None):
         """The weekly order, and how this player moved since `previous`, the order seen in
         competition `week` (from an earlier answer; the server ignores a change across weeks)."""

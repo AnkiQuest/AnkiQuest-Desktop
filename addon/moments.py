@@ -1,4 +1,4 @@
-"""Account-scoped moments. Profile records survive restarts."""
+"""Account-scoped moments. Profile records survive restarts and verified address moves."""
 
 from . import inbox, moods, share
 
