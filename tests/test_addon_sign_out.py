@@ -1,7 +1,7 @@
 """Signing out drops account data without losing the upload checkpoint."""
 
 import time
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from test_addon_uploads import HeldTasks as _HeldTasks
 
@@ -147,3 +147,94 @@ class PrivateCountdowns(_HeldTasks):
 
         self.switch("first-login", "new-token")
         self.assertIs(self.addon._CountdownOffer.AFTER_SYNC, self.addon.state["countdown_offer"])
+
+
+class PrivateOptimizeReminder(_HeldTasks):
+    """The optimize reminder's snooze or dismissal and its change time belong to the account they
+    were chosen on: the next account's sync sends neither."""
+
+    NOW_MS = 1793183400000
+    STATES = (
+        {"kind": "dismissed", "optimized_ms": 1786334400000},
+        {"kind": "snoozed", "until_ms": 1793788200000},
+    )
+
+    def setUp(self):
+        super().setUp()
+        self.addon.refresh_shared_decks = Mock()
+        self.addon.poll = Mock()
+        self.addon.redraw = Mock()
+        self.home.sync_goal = Mock()
+        self.stored = {}
+        self.sent = {}
+        self.addon.client = self.account
+        self.first = self.settings["user"]
+        self.settings_url = self.settings["url"]
+
+    def account(self):
+        """A real client for the signed-in user, talking to that user's settings on a fake server."""
+        user = self.settings.get("user", "")
+        api = self.addon.Client(self.settings.get("url", ""), user, self.settings.get("token", ""))
+        if not api.configured:
+            return api
+        stored = self.stored.setdefault(user, {})
+        sent = self.sent.setdefault(user, [])
+
+        def request(path, body=None, method=None):
+            sent.append((path, body, method))
+            for key, entry in (body or {}).get("settings", {}).items():
+                old = stored.get(key)
+                if old is None or entry["updated_at"] > old["updated_at"]:
+                    stored[key] = entry
+            return {"settings": dict(stored)}
+
+        api.capabilities = lambda: {self.addon.settings_sync.FEATURE}
+        api._request = request
+        return api
+
+    def settle(self):
+        while self.tasks:
+            self.finish()
+
+    def switch(self, user):
+        values = {"url": self.settings_url, "user": user, "token": user + "-token"} if user else {"url": "", "user": "", "token": ""}
+        self.addon._save_account_config(values)
+        self.settle()
+
+    def choose(self, stored):
+        with patch.object(self.addon.time, "time", return_value=self.NOW_MS / 1000):
+            self.addon.save_config({self.addon.optimize_reminder_ui.rule.CONFIG_KEY: stored})
+        self.settle()
+
+    def reminder(self):
+        sync = self.addon.settings_sync
+        key = self.addon.optimize_reminder_ui.rule.CONFIG_KEY
+        return self.settings.get(key), self.settings[sync.CHANGED_KEY].get(key, 0)
+
+    def puts(self, user):
+        return [body["settings"] for _, body, method in self.sent.get(user, []) if method == "PUT"]
+
+    def test_the_next_account_sends_neither_the_state_nor_its_time(self):
+        for stored in self.STATES:
+            with self.subTest(kind=stored["kind"]):
+                self.setUp()
+                self.choose(stored)
+                self.assertEqual([{"optimize_reminder": {"value": stored, "updated_at": self.NOW_MS}}], self.puts(self.first))
+
+                self.switch("second")
+                self.assertEqual([], [put for put in self.puts("second") if "optimize_reminder" in put])
+                self.assertEqual((self.addon.optimize_reminder_ui.rule.DEFAULT, 0), self.reminder())
+
+    def test_returning_brings_the_accounts_choice_back(self):
+        for stored in self.STATES:
+            with self.subTest(kind=stored["kind"]):
+                self.setUp()
+                self.choose(stored)
+                self.switch("second")
+                self.switch(self.first)
+                self.assertEqual((stored, self.NOW_MS), self.reminder())
+
+    def test_signing_out_does_not_keep_the_accounts_choice(self):
+        self.choose(self.STATES[0])
+        self.switch("")
+        self.assertEqual((self.addon.optimize_reminder_ui.rule.DEFAULT, 0), self.reminder())
