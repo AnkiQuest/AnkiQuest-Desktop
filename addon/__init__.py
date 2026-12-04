@@ -45,10 +45,16 @@ from .client import (
 from .deck_completion import deck_snapshots, study_day
 from . import copies_ui, countdowns, countdowns_ui, deck_names, ease_resend, help_ui, mood_debug_ui, preferences, preview, review_offsets, rwkv_stats, settings_sync
 
+MARK_KEY = "ankiquestUploadedThrough"
+RECENT_KEY = "ankiquestRecentUploads"
+BASELINE_KEY = "ankiquestBaselineAccount"
+RESYNC_DAY_KEY = "ankiquestResyncedDays"
+SHARED_KEY = "ankiquestSharedDecks"
 UPLOADS_KEY = "ankiquestUploadsByAccount"
 ORDER_KEY = "ankiquestLastOrder"
 ORDER_WEEK_KEY = "ankiquestLastOrderWeek"
 INBOX_KEY = "ankiquestInboxCursor"
+STREAK_DAY_KEY = "ankiquestStreakDay"
 UPDATE_CHECK_KEY = "ankiquestUpdateCheckedAt"
 SIGN_IN_OFFER_KEY = "ankiquestSignInOffered"
 ADDON_DIR = Path(__file__).resolve().parent
@@ -307,6 +313,13 @@ def _offer_countdowns():
     redraw()
 
 
+def drop_config(keys):
+    """Removes settings an older version kept, once they live elsewhere."""
+    current = config()
+    if any(key in current for key in keys):
+        mw.addonManager.writeConfig(__name__, {key: value for key, value in current.items() if key not in keys})
+
+
 def client():
     settings = config()
     return Client(settings.get("url", ""), settings.get("user", ""), settings.get("token", ""), anki.lang.current_lang)
@@ -317,7 +330,24 @@ def refresh(show_feedback, resync=False):
 
 
 def _upload_prefs(api):
-    accounts = mw.pm.profile.setdefault(UPLOADS_KEY, {})
+    prefs = mw.pm.profile
+    accounts = prefs.setdefault(UPLOADS_KEY, {})
+
+    # Move the old single cursor to its recorded account. Builds before account
+    # tracking used the profile's configured account. Deck sharing is refetched.
+    keys = {MARK_KEY: "through", RECENT_KEY: "recent", preferences.LAST_UPLOAD_KEY: "last_upload"}
+    if any(key in prefs for key in keys):
+        baseline = prefs.pop(BASELINE_KEY, None)
+        base, user = baseline or (api.base, api.user)
+        record = accounts.setdefault(base, {}).setdefault(user, {})
+        for key, field in keys.items():
+            if key in prefs:
+                value = prefs.pop(key)
+                if key != MARK_KEY or value or baseline:
+                    record.setdefault(field, value)
+    for base, user, day in prefs.pop(RESYNC_DAY_KEY, []):
+        accounts.setdefault(base, {}).setdefault(user, {}).setdefault("resynced_day", day)
+    prefs.pop(SHARED_KEY, None)
     return accounts.setdefault(api.base, {}).setdefault(api.user, {})
 
 
@@ -1024,7 +1054,7 @@ def _save_account_config(values):
         checkpoint.pop("shared", None)
         checkpoint.pop("last_upload", None)
     if profile is not None:
-        for key in (ORDER_KEY, ORDER_WEEK_KEY, INBOX_KEY, copies_ui.SEEN_KEY):
+        for key in (ORDER_KEY, ORDER_WEEK_KEY, INBOX_KEY, STREAK_DAY_KEY, copies_ui.SEEN_KEY):
             profile.pop(key, None)
     state.update(
         upload=None, polling=None, poll_failure=None, reauth=None, profile=None, place=None, inbox=[], activity=None,

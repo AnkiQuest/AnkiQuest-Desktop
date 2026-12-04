@@ -6,6 +6,7 @@ from urllib.parse import urlencode
 from . import today
 
 _CHOICES = "ankiquestBoards"
+_OLD_PERIOD = "ankiquestBoardPeriod"
 _TOP = 5
 
 
@@ -44,6 +45,15 @@ class _Board:
 
 def _key(api):
     return [api.base, api.name]
+
+
+def _adopt_old(profile, api):
+    """Moves an older add-on's shared board period to `api`'s account once, unless an account
+    already chose a board, and removes it."""
+    old_period = profile.pop(_OLD_PERIOD, None)
+    if old_period is None or profile.get(_CHOICES):
+        return
+    _remember(profile, api, _Query(today.period(old_period)))
 
 
 def _chosen(profile, api):

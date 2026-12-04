@@ -330,8 +330,8 @@ def report_reached(api, status, day):
 
 
 def sync_goal(prompt=False):
-    """Reads the server's goal, and with `prompt` asks for a goal once per account while none
-    is chosen."""
+    """Reads the server's goal, moves an older add-on's local goal there if none was chosen yet,
+    and with `prompt` asks for a goal once per account while none is chosen."""
     api = addon().client()
     if not api.configured:
         return
@@ -344,6 +344,14 @@ def sync_goal(prompt=False):
         return
     request = _GoalRequest(account(api), mw.pm.profile, mode)
     local["goal_request"] = request
+    # An older add-on's goal goes to the first account that syncs, then its keys go.
+    legacy = goals.legacy_goal(addon().config())
+
+    def work():
+        answer = goals.fetch(api)
+        if legacy and not answer.get("chosen") and local["goal_request"] is request:
+            answer = goals.put(api, legacy["mode"], legacy.get("value"))
+        return answer
 
     def done(future):
         if local["goal_request"] is not request:
@@ -356,12 +364,13 @@ def sync_goal(prompt=False):
             return
         if not request.owns(addon().client()):
             return
+        addon().drop_config(goals.LEGACY_KEYS)
         remember_plan(answer)
         addon().redraw()
         if request.mode is _GoalMode.OFFER_SETUP:
             setup_prompt(api, answer)
 
-    mw.taskman.run_in_background(lambda: goals.fetch(api), done)
+    mw.taskman.run_in_background(work, done)
 
 
 def setup_prompt(api, answer):
@@ -474,6 +483,7 @@ def countdown_view():
 
 
 def board_view(api, profile=None):
+    board_data._adopt_old(mw.pm.profile, api)
     query = board_data._chosen(mw.pm.profile, api)
     if local["board_account"] != account(api) or local["board"] is not None and local["board"].query != query:
         local["board"] = None
@@ -752,6 +762,7 @@ def refresh_board(mode=_BoardFetch.AUTOMATIC):
         if mode is _BoardFetch.AUTOMATIC and time.monotonic() * 1000 < retry.at:
             return
         delay = min(retry.delay * 2, BOARD_RETRY_CAP_MS)
+    board_data._adopt_old(mw.pm.profile, api)
     request = _BoardRequest(account(api), mw.pm.profile, board_data._chosen(mw.pm.profile, api))
     local["board_request"] = request
 
