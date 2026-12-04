@@ -1,4 +1,4 @@
-# Inputs of the README banner and the social preview. AnkiQuest-Dev's
+# Inputs of the README banner and the social preview. AnkiQuest/Dev's
 # ankiquest-banner draws both from them; see the README.
 
 title = "AnkiQuest"
@@ -13,7 +13,7 @@ readme = "docs/graphics/banner_readme.png"
 social = "docs/graphics/social_preview.png"
 
 # The pose master, from the AnkiQuest-Art release that ankiquest-art.json
-# pins, staged at art/ by AnkiQuest-Dev's banner workflow.
+# pins, staged at art/ by AnkiQuest/Dev's banner workflow.
 [companion]
 pose = "art/duo/friends.png"
 height = 138
