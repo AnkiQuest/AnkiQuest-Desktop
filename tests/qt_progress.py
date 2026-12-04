@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from aqt.qt import QCoreApplication, QEvent, QGridLayout, QPushButton, QToolButton, QWidget
+from aqt.qt import QPushButton
 from addon_loader import load_in_package
 from qt_support import app, finish, main_window, queue
 
@@ -154,29 +154,15 @@ class Progress(unittest.TestCase):
                 addon.open_account.assert_not_called()
                 self.assertIsNotNone(opened)
                 self.assertEqual("Study time", opened._tabs.tabText(opened._tabs.currentIndex()))
-                # History and Records need an account: they say so and read nothing.
+                # The same names and order as Android's Me (#389).
+                titles = [opened._tabs.tabText(index) for index in range(opened._tabs.count())]
+                self.assertEqual(["Study history", "Records", "Study time"], titles)
+                # Study history and Records need an account: they say so and read nothing.
                 self.assertEqual([], self.paths)
                 for section in (ui._Section.HISTORY, ui._Section.RECORDS):
                     self.assertFalse(opened._tabs.isTabEnabled(opened._tab_index[section]))
             finally:
                 home._close_progress()
-
-    def test_browse_has_a_live_entry_and_removes_it_when_closed(self):
-        home = load_in_package("progress_qt", "home")
-        browser = QWidget()
-        browser.form = SimpleNamespace(gridLayout=QGridLayout(browser))
-        with patch.object(home, "mw", SimpleNamespace()), patch.object(home, "_toolbar_values", return_value=("AnkiQuest · 7 · Secured", "Open Today")) as labels, patch.object(home, "_open_today") as opened:
-            home._browser_entry(browser)
-            button = browser.findChild(QToolButton)
-            self.assertEqual("AnkiQuest · 7 · Secured", button.text())
-            button.click()
-            opened.assert_called_once()
-            labels.return_value = ("AnkiQuest · Streak unknown", "Open Today")
-            home._refresh_toolbar()
-            self.assertEqual("AnkiQuest · Streak unknown", button.text())
-            browser.deleteLater()
-            QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-            self.assertFalse(home.local["browser_buttons"])
 
 
 class SimpleServerError(Exception):

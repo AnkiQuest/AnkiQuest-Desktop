@@ -2,11 +2,10 @@
 
 import time
 import json
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from enum import Enum, auto
 from http import HTTPStatus
-from html import escape
 
 from aqt import gui_hooks, mw
 
@@ -23,12 +22,25 @@ REACHED_KEY = "ankiquestGoalReported"
 SETUP_SHOWN = "goal_setup_shown"
 STREAK_MINUTES_KEY = "ankiquestStreakMinutes"
 CELEBRATED_KEY = "ankiquestGoalCelebrated"
+FREEZE_PICTURE_KEY = "ankiquestFreezePictureShown"
 SESSION_KEY = "ankiquestLastStudySession"
 BOARD_MS = 5 * 60 * 1000
 BOARD_RETRY_MS = 30_000
 BOARD_RETRY_CAP_MS = BOARD_MS
 CACHE_MS = 2000
 _RECAP_MS = 7 * 86_400_000
+
+
+class _Visit(Enum):
+    CLOSED = auto()
+    OPEN = auto()
+
+
+@dataclass(frozen=True)
+class _FreezeVisit:
+    owner: str
+    end: int
+
 
 local = {
     "addon": None,
@@ -42,12 +54,13 @@ local = {
     "restarted": None,
     "requests": {},
     "goal_request": None,
+    "goal_offer": None,
     "capabilities": None,
     "progress": None,
-    "browser_buttons": set(),
     "board_window": None,
     "friends_window": None,
     "pictures": None,
+    "today_visit": _Visit.CLOSED,
 }
 
 
@@ -66,10 +79,19 @@ def account(api):
 @dataclass
 class _Request:
     who: list
-    profile: dict
+    manager: object
+    profile: dict = field(init=False)
+
+    def __post_init__(self):
+        self.profile = self.manager.profile
+
+    def active(self, api):
+        # ProfileManager holds an ordinary Python reference. Workers only compare its
+        # identity. They never enter the Anki window or read the profile's contents.
+        return self.profile is not None and self.profile is self.manager.profile and self.who == account(api)
 
     def owns(self, api):
-        return self.profile is not None and self.who == account(api) and self.profile is mw.pm.profile
+        return self.manager is mw.pm and self.active(api)
 
 
 class _Job(Enum):
@@ -82,15 +104,21 @@ class _Job(Enum):
 
 def _begin_request(job, api):
     # Each slot belongs to one profile/account; old replies cannot release a new slot.
+    request = _Request(account(api), mw.pm)
     pending = local["requests"].get(job)
-    if mw.pm.profile is None or (pending is not None and pending.owns(api)):
+    if not request.owns(addon().client()) or (pending is not None and pending.owns(api)):
         return None
-    request = local["requests"][job] = _Request(account(api), mw.pm.profile)
+    local["requests"][job] = request
     return request
 
 
-def _owns_request(job, request):
-    return local["requests"].get(job) is request and request.owns(addon().client())
+def _run_request(job, request, api, work, done):
+    # Account changes and profile close clear the slot before a queued worker can send.
+    def run():
+        if local["requests"].get(job) is request and request.active(api):
+            return work()
+
+    mw.taskman.run_in_background(run, done)
 
 
 def _finish_request(job, request):
@@ -100,13 +128,38 @@ def _finish_request(job, request):
     return request.owns(addon().client())
 
 
-def _clear_requests():
+class _OpenGoalOffer(Enum):
+    CLOSE = auto()
+    KEEP_ON_MOVE = auto()
+
+
+def _clear_requests(offer=_OpenGoalOffer.CLOSE, *, previous=None, current=None):
+    editing = local["requests"].get(_Job.SAVE_GOAL)
     local.update(requests={}, goal_request=None, restarted=None)
+    if (offer is _OpenGoalOffer.KEEP_ON_MOVE and local["goal_offer"] is not None
+            and editing is not None and editing.owns(previous)):
+        # The open form's save callback holds this request. Keep its identity so it can
+        # save the player's edits at the verified address. Queued work at the old address expires.
+        editing.who = account(current)
+        local["requests"][_Job.SAVE_GOAL] = editing
+        return
+    _close_goal_offer()
+
+
+def _close_goal_offer():
+    window, local["goal_offer"] = local["goal_offer"], None
+    if window is not None:
+        window.close()
 
 
 class _GoalMode(Enum):
     SILENT = auto()
     OFFER_SETUP = auto()
+
+
+class _GoalDialogMode(Enum):
+    MANUAL = auto()
+    FIRST_RUN = auto()
 
 
 @dataclass
@@ -186,8 +239,9 @@ def today_mood():
     profile = addon().state["profile"]
     view = _profile_for_display(profile)
     kind, value, limits = _debug()
-    mood = moods.today_mood(view, _served_goal(profile), night_inputs(view), now_ms(), thresholds=limits)
-    return mood_debug.mood(mood, kind, value), int((view or {}).get("streak") or 0)
+    mood = moods.today_mood(view, _served_goal(profile), limits, now_ms=now_ms(), night=night_inputs(view))
+    shown = mood_debug.mood(mood, kind, value)
+    return shown, int((view or {}).get("streak") or 0)
 
 
 def mood_marker():
@@ -205,8 +259,10 @@ def streak_flame(view):
     """The flame beside the streak length of a displayed profile, with the server's goal, for
     when the collection cannot be read; the Today panel's comes with today_view."""
     kind, value, limits = _debug()
-    mood = moods.today_mood(view, _served_goal(addon().state["profile"]), night_inputs(view), now_ms(), thresholds=limits)
-    return moods.flame(mood_debug.mood(mood, kind, value), int((view or {}).get("streak") or 0))
+    goal = _served_goal(addon().state["profile"])
+    mood = moods.today_mood(view, goal, limits, now_ms=now_ms(), night=night_inputs(view))
+    shown = mood_debug.mood(mood, kind, value)
+    return moods.flame(shown, int((view or {}).get("streak") or 0))
 
 
 def days_for(deck_browser=None):
@@ -301,9 +357,7 @@ def restart_plan(api, found, day):
             return
         remember_plan(answer)
 
-    mw.taskman.run_in_background(
-        lambda: goals.put(api, goals.BACKLOG, found.value, restart=True) if _owns_request(_Job.RESTART, request) else None, done,
-    )
+    _run_request(_Job.RESTART, request, api, lambda: goals.put(api, goals.BACKLOG, found.value, restart=True), done)
 
 
 def report_reached(api, status, day):
@@ -327,14 +381,14 @@ def report_reached(api, status, day):
                 return
         mw.pm.profile[REACHED_KEY] = {"account": owner(api), "day": day}
 
-    mw.taskman.run_in_background(lambda: goals.report_reached(api, day) if _owns_request(_Job.REPORT, request) else None, done)
+    _run_request(_Job.REPORT, request, api, lambda: goals.report_reached(api, day), done)
 
 
 def sync_goal(prompt=False):
     """Reads the server's goal, moves an older add-on's local goal there if none was chosen yet,
     and with `prompt` asks for a goal once per account while none is chosen."""
     api = addon().client()
-    if not api.configured:
+    if not api.configured or mw.pm.profile is None:
         return
     # An explicit setup joins a silent read for the same profile.
     mode = _GoalMode.OFFER_SETUP if prompt else _GoalMode.SILENT
@@ -343,13 +397,18 @@ def sync_goal(prompt=False):
         if mode is _GoalMode.OFFER_SETUP:
             pending.mode = mode
         return
-    request = _GoalRequest(account(api), mw.pm.profile, mode)
+    request = _GoalRequest(account(api), mw.pm, mode)
     local["goal_request"] = request
     legacy = goals.legacy_goal(addon().config())
 
+    def active():
+        return local["goal_request"] is request and request.active(api)
+
     def work():
+        if not active():
+            return None
         answer = goals.fetch(api)
-        if legacy and not answer.get("chosen"):
+        if legacy and not answer.get("chosen") and active():
             answer = goals.put(api, legacy["mode"], legacy.get("value"))
         return answer
 
@@ -357,12 +416,14 @@ def sync_goal(prompt=False):
         if local["goal_request"] is not request:
             return
         local["goal_request"] = None
+        if not request.owns(addon().client()):
+            return
         try:
             answer = future.result()
         except Exception as e:
             print("ankiquest goal:", e)
             return
-        if not request.owns(addon().client()):
+        if answer is None:
             return
         addon().drop_config(goals.LEGACY_KEYS)
         remember_plan(answer)
@@ -383,7 +444,7 @@ def setup_prompt(api, answer):
     if key in shown:
         return
     addon().save_config({SETUP_SHOWN: shown + [key]})
-    open_goal_dialog()
+    open_goal_dialog(_GoalDialogMode.FIRST_RUN)
 
 
 def collection_forecast():
@@ -396,20 +457,36 @@ def collection_forecast():
         return None
 
 
-def open_goal_dialog():
+def open_goal_dialog(mode=_GoalDialogMode.MANUAL):
     """The daily goal dialog, saved to the server."""
     api = addon().client()
     if not api.configured:
         addon().tooltip(tr("Set the server, player and token in AnkiQuest settings first."))
         return
+    pending = local["requests"].get(_Job.SAVE_GOAL)
+    window = local["goal_offer"]
+    if window is not None and pending is not None and pending.owns(api):
+        if mode is _GoalDialogMode.MANUAL:
+            window.show()
+            window.raise_()
+            window.activateWindow()
+        return
     request = _begin_request(_Job.SAVE_GOAL, api)
     if request is None:
         return
-    answer = goal_ui.goal_dialog(mw, current_plan(server_day()), collection_forecast())
-    if answer is None or not _owns_request(_Job.SAVE_GOAL, request):
-        _finish_request(_Job.SAVE_GOAL, request)
-        return
-    mode, value = answer
+
+    _close_goal_offer()
+    window = None
+
+    def answered(answer):
+        if local["goal_offer"] is window:
+            local["goal_offer"] = None
+        target = addon().client()
+        if answer is None or local["requests"].get(_Job.SAVE_GOAL) is not request or not request.owns(target):
+            _finish_request(_Job.SAVE_GOAL, request)
+            return
+        chosen_mode, value = answer
+        _run_request(_Job.SAVE_GOAL, request, target, lambda: goals.put(target, chosen_mode, value), done)
 
     def done(future):
         if not _finish_request(_Job.SAVE_GOAL, request):
@@ -423,7 +500,12 @@ def open_goal_dialog():
         addon().redraw()
         addon().tooltip(tr("Daily goal saved."))
 
-    mw.taskman.run_in_background(lambda: goals.put(api, mode, value) if _owns_request(_Job.SAVE_GOAL, request) else None, done)
+    chosen, forecast = current_plan(server_day()), collection_forecast()
+    if mode is _GoalDialogMode.FIRST_RUN:
+        window = local["goal_offer"] = goal_ui.goal_offer(mw, chosen, forecast, answered)
+        window.show()
+    else:
+        answered(goal_ui.goal_dialog(mw, chosen, forecast))
 
 
 def goal_view(status):
@@ -578,9 +660,13 @@ def today_view(deck_browser, chosen_companion):
     # One streak mood picks the pose and, before the decks do, the line (as Android's Home card).
     # The hidden debug menu (mood_debug) can force it; the marker says so on the panel.
     kind, value, limits = _debug()
-    streak_mood = mood_debug.mood(moods.today_mood(profile, goal, night_inputs(profile), now_ms(), thresholds=limits), kind, value)
+    now = now_ms()
+    mood = moods.today_mood(profile, goal, limits, now_ms=now, night=night_inputs(profile))
+    streak_mood = mood_debug.mood(mood, kind, value)
     pose = mood_debug.pose(chosen_companion, streak_mood, streak, kind, value)
-    mood = moods.mood(streak_mood, [day.due for day in days], focus.due if focus else 0, profile, now_ms())
+    if kind is mood_debug.Override.AUTO:
+        pose = _opening_picture(api, profile, chosen_companion, now) or pose
+    mood = moods.mood(streak_mood, [day.due for day in days], focus.due if focus else 0, profile, now)
     line, values = moods.message(chosen_companion, mood, streak)
     session = last_session(api)
     return {
@@ -602,6 +688,59 @@ def today_view(deck_browser, chosen_companion):
     }
 
 
+def _opening_picture(api, profile, companion, now):
+    """The picture already selected for this visit. Rendering cannot record a visit."""
+    visit = local["today_visit"]
+    day = moods.current(profile, now)
+    end = (day or {}).get("day_ends_at") or 0
+    if end <= now or visit != _FreezeVisit(json.dumps(owner(api)), end):
+        return None
+    return moods.forced_pose(companion, moods.FREEZE_USED)
+
+
+def update_today_visit():
+    """Select the first picture at entry or when the profile arrives during an open visit."""
+    visit = local["today_visit"]
+    prefs = mw.pm.profile
+    if visit is _Visit.CLOSED or prefs is None:
+        return
+    api = addon().client()
+    state = addon().state
+    now = now_ms()
+    day = moods.current(state["profile"], now)
+    end = (day or {}).get("day_ends_at") or 0
+    chosen = companion()
+    if (not api.configured or state["reauth"] == account(api) or end <= now
+            or chosen == moods.NONE or _debug()[0] is not mood_debug.Override.AUTO):
+        return
+    key = json.dumps(owner(api))
+    opening = _FreezeVisit(key, end)
+    if visit == opening:
+        return
+    local["today_visit"] = _Visit.OPEN
+    shown = prefs.get(FREEZE_PICTURE_KEY, {})
+    if moods.freeze_picture(chosen, moods.frozen_run(day.get("heatmap")), end, shown.get(key, 0)):
+        prefs[FREEZE_PICTURE_KEY] = {**shown, key: end}
+        local["today_visit"] = opening
+
+
+def _close_today_visit():
+    local["today_visit"] = _Visit.CLOSED
+
+
+def _open_today_visit():
+    local["today_visit"] = _Visit.OPEN
+    update_today_visit()
+
+
+def _on_visit_change(new_state, old_state):
+    # The deck browser renders during the transition, before state_did_change.
+    if new_state != "deckBrowser":
+        _close_today_visit()
+    elif old_state != "deckBrowser":
+        _open_today_visit()
+
+
 def _countdown_or_none():
     # A broken countdown never hides the rest of Today.
     try:
@@ -618,65 +757,6 @@ def _weekly_recap():
                if entry.get("kind") == "reminder_weekly_recap" and not entry.get("sender")
                and 0 <= now - int(entry.get("created_at", 0)) * 1000 < _RECAP_MS]
     return max(entries, key=lambda entry: entry["created_at"], default=None)
-
-
-def _toolbar_values():
-    if mw.col is None or not addon().client().configured:
-        return "AnkiQuest", tr("Sign in to AnkiQuest")
-    profile = _profile_for_display(addon().state["profile"]) or {}
-    status = profile.get("_day_status", "unknown")
-    # An unverified day counts too; the Today panel says its time is not known.
-    label = tr({"met": "Secured", day_verdict.UNVERIFIED: "Secured", "syncing": "Syncing", "protected": "Protected",
-                "pending": "Not yet"}.get(status, "Streak unknown"))
-    streak = profile.get("streak")
-    return "AnkiQuest · " + ("%d · " % streak if streak is not None else "") + label, tr("Open Today")
-
-
-def _open_today():
-    if not addon().client().configured:
-        addon().open_account()
-    elif mw.col is not None:
-        mw.moveToState("deckBrowser")
-        for name in ("show", "raise_", "activateWindow"):
-            action = getattr(mw, name, None)
-            if action is not None:
-                action()
-
-
-def _toolbar_links(links, toolbar):
-    label, tip = _toolbar_values()
-    links.append(toolbar.create_link("ankiquest-today", escape(label, quote=True), _open_today,
-                                     tip=escape(tip, quote=True), id="ankiquest-today"))
-
-
-def _refresh_toolbar(toolbar=None):
-    toolbar = toolbar or getattr(mw, "toolbar", None)
-    if toolbar is None and not local["browser_buttons"]:
-        return
-    label, tip = _toolbar_values()
-    for button in local["browser_buttons"]:
-        button.setText(label)
-        button.setToolTip(tip)
-    if toolbar is None:
-        return
-    toolbar.web.eval("(function(){var aq=document.getElementById('ankiquest-today');if(aq){aq.textContent=%s;aq.title=%s;aq.setAttribute('aria-label',%s);}})();" % (
-        json.dumps(label), json.dumps(tip), json.dumps(label),
-    ))
-
-
-def _browser_entry(browser):
-    from aqt.qt import QToolButton, Qt
-
-    grid = getattr(browser.form, "gridLayout", None)
-    if grid is None:
-        return
-    button = QToolButton(browser)
-    button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
-    button.clicked.connect(_open_today)
-    local["browser_buttons"].add(button)
-    button.destroyed.connect(lambda: local["browser_buttons"].discard(button))
-    grid.addWidget(button, 0, grid.columnCount())
-    _refresh_toolbar()
 
 
 def on_deck_browser(deck_browser, content):
@@ -705,7 +785,7 @@ def refresh_board(mode=_BoardFetch.AUTOMATIC):
         if mode is _BoardFetch.AUTOMATIC and time.monotonic() * 1000 < retry.at:
             return
         delay = min(retry.delay * 2, BOARD_RETRY_CAP_MS)
-    request = _BoardRequest(account(api), mw.pm.profile, board_data._chosen(mw.pm.profile, api))
+    request = _BoardRequest(account(api), mw.pm, board_data._chosen(mw.pm.profile, api))
     local["board_request"] = request
 
     def done(future):
@@ -777,7 +857,6 @@ def remaining_cards():
 
 
 def on_state_change(new_state, old_state):
-    _refresh_toolbar()
     if new_state == "review" and old_state != "review":
         api = addon().client()
         local["session"] = {"account": account(api), "started": now_ms(), "deck": deck_moments._capture(mw.col)} if api.configured else None
@@ -829,7 +908,7 @@ def load_capabilities(api):
         local["capabilities"] = (api.base, features)
         move_to_main_address(api, address.main_address({"public_url": public_url}))
 
-    mw.taskman.run_in_background(lambda: api.server_info() if _owns_request(_Job.CAPABILITIES, request) else None, done)
+    _run_request(_Job.CAPABILITIES, request, api, api.server_info, done)
 
 
 def move_to_main_address(api, main):
@@ -857,19 +936,27 @@ def move_to_main_address(api, main):
         if shown:
             values[SETUP_SHOWN] = address.move_shown(shown, api.base, there.base)
         addon().save_config(values)
+        _clear_requests(_OpenGoalOffer.KEEP_ON_MOVE, previous=api, current=there)
         local["capabilities"] = (there.base, local["capabilities"][1]) if local["capabilities"] else None
         local["board_account"] = None
         if addon().state.get("companion_account") == account(api):
             addon().state["companion_account"] = account(there)
 
-    mw.taskman.run_in_background(lambda: there.devices() if _owns_request(_Job.MOVE, request) else None, done)
+    _run_request(_Job.MOVE, request, api, there.devices, done)
+
+
+def known_features(api):
+    """The features of the player's server from the cached /api/capabilities answer; None until it
+    is in. Reads the slot once, so the base and the features are from the same answer: uploads
+    call this off the main thread, where the slot can change between two reads."""
+    known = local["capabilities"]
+    return known[1] if known is not None and known[0] == api.base else None
 
 
 def server_has(api, feature):
     """Whether the player's server is known to name `feature` at /api/capabilities. False until
     the answer, loaded when the profile opens, is in."""
-    known = local["capabilities"]
-    return known is not None and known[0] == api.base and feature in known[1]
+    return feature in (known_features(api) or ())
 
 
 def server_celebrates_goal(api):
@@ -878,11 +965,11 @@ def server_celebrates_goal(api):
     Only a server known to lack wins leaves the goal to the add-on. Until the answer is in,
     the server is trusted: it celebrates once the reviews arrive.
     """
-    known = local["capabilities"]
-    if known is None or known[0] != api.base:
+    features = known_features(api)
+    if features is None:
         load_capabilities(api)
         return True
-    return "wins" in known[1]
+    return "wins" in features
 
 
 def celebrate(summary):
@@ -933,7 +1020,7 @@ def continue_studying():
 
 
 def open_progress():
-    # Study time needs no account; History and Records say they need one.
+    # Study time needs no account; Study history and Records say they need one.
     opened = local["progress"]
     if opened is not None and opened.current():
         opened._dialog.raise_()
@@ -1013,7 +1100,7 @@ def clear_account():
     _close_progress()
     _clear_boards()
     _close_friends()
-    _clear_requests()
+    _clear_requests(_OpenGoalOffer.CLOSE)
     local.update(
         goal_request=None, days=None, session=None, capabilities=None, restarted=None,
     )
@@ -1024,10 +1111,12 @@ def clear_account():
 
 
 def on_profile_open():
+    if mw.state == "deckBrowser" and local["today_visit"] is _Visit.CLOSED:
+        _open_today_visit()
     _close_progress()
     _clear_boards()
     _close_friends()
-    _clear_requests()
+    _clear_requests(_OpenGoalOffer.CLOSE)
     local["days"], local["session"] = None, None
     if local["timer"] is None:
         local["timer"] = mw.progress.timer(BOARD_MS, refresh_board, repeat=True, parent=mw)
@@ -1041,13 +1130,12 @@ def install(module):
     local["addon"] = module
     gui_hooks.deck_browser_will_render_content.append(on_deck_browser)
     gui_hooks.webview_did_receive_js_message.append(on_js_message)
+    gui_hooks.state_will_change.append(_on_visit_change)
     gui_hooks.state_did_change.append(on_state_change)
     gui_hooks.profile_did_open.append(on_profile_open)
     gui_hooks.sync_did_finish.append(refresh_board)
-    gui_hooks.top_toolbar_did_init_links.append(_toolbar_links)
-    gui_hooks.top_toolbar_did_redraw.append(_refresh_toolbar)
     gui_hooks.profile_will_close.append(_close_progress)
+    gui_hooks.profile_will_close.append(_close_today_visit)
     gui_hooks.profile_will_close.append(_clear_boards)
     gui_hooks.profile_will_close.append(_close_friends)
     gui_hooks.profile_will_close.append(_clear_requests)
-    gui_hooks.browser_will_show.append(_browser_entry)

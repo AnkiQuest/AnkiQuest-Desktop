@@ -83,7 +83,7 @@ class DayState(unittest.TestCase):
         view = self.home._profile_for_display(self.addon.state["profile"])
         self.assertEqual("short", self.home.moods.day_state(view))
         self.assertNotIn("Protected by a freeze", self.render().stats)
-        self.assertIn("Not yet", self.home._toolbar_values()[0])
+        self.assertEqual("pending", view["_day_status"])
         finished = self.addon.state["profile"]["today"]["starts_at"] + 1
         self.assertEqual("short", self.home._session_day({"finished_at": finished})["state"])
 
@@ -138,7 +138,6 @@ class DayState(unittest.TestCase):
         self.assertIn("Streak secured: today counts for your streak.", html)
         self.assertNotIn("you reached today", html)
         self.assertNotIn("Syncing", html)
-        self.assertIn("Secured", self.home._toolbar_values()[0])
         summary = {"finished_at": self.addon.state["profile"]["today"]["starts_at"] + 1}
         self.assertEqual({"state": "unverified", "label": "Studied today · time not known"}, self.home._session_day(summary))
         self.assertEqual("Streak secured! 🔥", self.home._streak_title(summary))

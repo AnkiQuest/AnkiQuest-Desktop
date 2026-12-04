@@ -18,13 +18,15 @@ _LOCAL_NETWORKS = tuple(
 
 MAX_PENDING = 5000
 MAX_DELETES = 100
-DELETE_QUERY_SIZE = 500
+# Ids per `in (...)` query, well under SQLite's variable limit.
+ID_QUERY_SIZE = 500
 UNDO_WINDOW_MS = 2 * 86_400_000
-REVIEW_FILTER = "where id > ? and ease > 0 and type < 4"
-WINDOW_SQL = (
-    "select id, cid, lastIvl, ivl, time, type, ease from revlog "
-    + REVIEW_FILTER + " order by id"
-)
+REVIEW_COLUMNS = "select id, cid, lastIvl, ivl, time, type, ease from revlog "
+UPLOADED = "ease > 0 and type < 4"
+REVIEW_FILTER = "where id > ? and " + UPLOADED
+WINDOW_SQL = REVIEW_COLUMNS + REVIEW_FILTER + " order by id"
+REVIEWS_BY_ID_SQL = REVIEW_COLUMNS + "where id in (%s) and " + UPLOADED
+EXISTING_SQL = "select id from revlog where id in (%s)"
 PENDING_SQL = WINDOW_SQL + " limit %d" % MAX_PENDING
 COUNT_SQL = "select count(*) from revlog " + REVIEW_FILTER
 # Why the server left other players out of an answer: "upload_first" until the player's
@@ -340,13 +342,26 @@ def reconcile(window_rows, recent, known, mark):
     return present, deleted, restored
 
 
+def by_ids(db, sql, ids):
+    """Runs `sql`, whose `in (%s)` takes the ids, over `ids` in batches: (batch, its rows)."""
+    for start in range(0, len(ids), ID_QUERY_SIZE):
+        batch = ids[start:start + ID_QUERY_SIZE]
+        yield batch, db.all(sql % ",".join("?" for _ in batch), *batch)
+
+
+def late_stamped(db, stamps, known, restored):
+    """The uploaded rows through `known` whose offset in `stamps` was found after their upload,
+    to send again with it. Rows in `restored` are sent again anyway."""
+    again = {row[0] for row in restored}
+    ids = sorted(row for row in stamps if row <= known and row not in again)
+    return sorted(row for _, rows in by_ids(db, REVIEWS_BY_ID_SQL, ids) for row in rows)
+
+
 def check_deletes(db, present, candidates):
     """Check the raw revlog before deleting, including rows ineligible for upload."""
     deleted = []
-    for start in range(0, len(candidates), DELETE_QUERY_SIZE):
-        ids = candidates[start:start + DELETE_QUERY_SIZE]
-        placeholders = ",".join("?" for _ in ids)
-        found = {row[0] for row in db.all("select id from revlog where id in (%s)" % placeholders, *ids)}
+    for ids, rows in by_ids(db, EXISTING_SQL, candidates):
+        found = {row[0] for row in rows}
         present.update(found)
         deleted.extend(review for review in ids if review not in found)
     if len(deleted) > MAX_DELETES:

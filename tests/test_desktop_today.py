@@ -538,6 +538,8 @@ class PanelTests(unittest.TestCase):
         self.assertTrue({"today", "history", "settings", "reminders", "inbox"} <= pages)
         for page in pages:
             self.assertIn(page, board.PAGES)
+        self.assertIn(board.link("today", "Today on the web"), html)
+        self.assertEqual("/today", board.PAGES["today"])
         self.assertEqual("/community#reminders", board.PAGES["reminders"])
 
     def test_missing_parts_are_left_out(self):
@@ -765,6 +767,42 @@ class HomeTests(unittest.TestCase):
         self.assertIn("Your streak is protected by a freeze. A fresh start is waiting.", content.stats)
         self.assertNotIn("A small step starts with one card.", content.stats)
 
+    def test_the_first_today_visit_keeps_the_freeze_picture_until_reopened(self):
+        self.addon.state.update(companion="aki", companion_account=None)
+        self.served_today()
+        self.addon.state["profile"].update(streak=5, heatmap=[{"frozen": True}, {"frozen": False}])
+        first = "/_addons/ankiquest/art/aki_freeze_used.png"
+        self.change_visit("deckBrowser", "overview")
+        self.assertIn(self.home.FREEZE_PICTURE_KEY, self.mw.pm.profile)
+        self.assertIn(first, self.render().stats)
+        self.addon.redraw()
+        self.assertIn(first, self.render().stats)
+        self.change_visit("overview", "deckBrowser")
+        self.change_visit("deckBrowser", "overview")
+        self.assertNotIn(first, self.render().stats)
+        self.assertIn("/_addons/ankiquest/art/aki_frozen.png", self.render().stats)
+
+    def change_visit(self, new, old):
+        for hook in self.hooks.state_will_change:
+            hook(new, old)
+        self.mw.state = new
+
+    def test_the_profile_can_arrive_mid_visit(self):
+        self.change_visit("deckBrowser", "overview")
+        self.assertNotIn(self.home.FREEZE_PICTURE_KEY, self.mw.pm.profile)
+        self.served_today()
+        self.addon.state["profile"]["heatmap"] = [{"frozen": True}, {"frozen": False}]
+        self.addon.redraw()
+        self.assertIn("/_addons/ankiquest/art/aki_freeze_used.png", self.render().stats)
+
+    def test_render_does_not_record_a_freeze_picture_without_an_open_visit(self):
+        self.addon.state.update(companion="aki", companion_account=None)
+        self.served_today()
+        self.addon.state["profile"].update(streak=5, heatmap=[{"frozen": True}, {"frozen": False}])
+        self.change_visit("overview", "deckBrowser")
+        self.render()
+        self.assertNotIn(self.home.FREEZE_PICTURE_KEY, self.mw.pm.profile)
+
     def test_cards_due_bring_no_greeting(self):
         # Regression: "A small step starts with one card." said nothing useful above the deck.
         self.api.companion.return_value = "aki"
@@ -987,7 +1025,14 @@ class HomeTests(unittest.TestCase):
             return goal
 
         self.api._request = request
-        self.home.goal_ui = SimpleNamespace(goal_dialog=Mock(return_value=None))
+        self.goal_choice = Mock(return_value=None)
+
+        def offer(parent, chosen, forecast, answered):
+            dialog = Mock()
+            dialog.show.side_effect = lambda: answered(self.goal_choice(parent, chosen, forecast))
+            return dialog
+
+        self.home.goal_ui = SimpleNamespace(goal_dialog=self.goal_choice, goal_offer=offer)
         return calls
 
     def test_an_older_goal_moves_to_the_server_once_and_needs_no_setup(self):
@@ -996,22 +1041,22 @@ class HomeTests(unittest.TestCase):
         self.home.sync_goal(prompt=True)
         self.assertEqual(("/api/goal/hill", {"mode": "cards", "value": 80}, "PUT"), calls[-1])
         self.assertFalse(set(self.settings) & set(self.home.goals.LEGACY_KEYS))
-        self.home.goal_ui.goal_dialog.assert_not_called()
+        self.goal_choice.assert_not_called()
         self.assertEqual("cards", self.mw.pm.profile[self.home.PLAN_KEY]["mode"])
         self.home.sync_goal(prompt=True)
         self.assertEqual(1, sum(1 for call in calls if call[2] == "PUT"))
 
     def test_the_goal_dialog_opens_by_itself_once_per_account_while_no_goal_is_chosen(self):
         calls = self.serve({"mode": "backlog", "value": 30, "since": 20000, "chosen": False})
-        self.home.goal_ui.goal_dialog.return_value = ("backlog", 14)
+        self.goal_choice.return_value = ("backlog", 14)
         self.home.sync_goal(prompt=True)
-        self.home.goal_ui.goal_dialog.assert_called_once()
+        self.goal_choice.assert_called_once()
         self.assertEqual(("/api/goal/hill", {"mode": "backlog", "value": 14}, "PUT"), calls[-1])
         self.assertEqual(["https://example.test hill"], self.settings["goal_setup_shown"])
         self.home.sync_goal(prompt=True)
-        self.home.goal_ui.goal_dialog.assert_called_once()
+        self.goal_choice.assert_called_once()
         self.home.sync_goal(prompt=False)
-        self.home.goal_ui.goal_dialog.assert_called_once()
+        self.goal_choice.assert_called_once()
 
     def test_goal_setup_joins_a_pending_silent_read(self):
         calls = self.serve({"mode": "backlog", "value": 30, "since": 20000, "chosen": False})
@@ -1022,7 +1067,7 @@ class HomeTests(unittest.TestCase):
         self.assertEqual(1, len(tasks))
         self.run_task(*tasks.pop())
         self.assertEqual(1, len(calls))
-        self.home.goal_ui.goal_dialog.assert_called_once()
+        self.goal_choice.assert_called_once()
 
     def test_board_renders_back_off_after_a_failed_fetch(self):
         self.api.leaderboard.side_effect = OSError("offline")
@@ -1069,11 +1114,11 @@ class HomeTests(unittest.TestCase):
     def test_a_dismissed_setup_counts_as_shown_and_a_chosen_goal_needs_none(self):
         self.serve({"mode": "backlog", "value": 30, "since": 20000, "chosen": True})
         self.home.sync_goal(prompt=True)
-        self.home.goal_ui.goal_dialog.assert_not_called()
+        self.goal_choice.assert_not_called()
         calls = self.serve({"mode": "backlog", "value": 30, "since": 20000, "chosen": False})
         self.home.sync_goal(prompt=True)
         self.home.sync_goal(prompt=True)
-        self.home.goal_ui.goal_dialog.assert_called_once()
+        self.goal_choice.assert_called_once()
         self.assertFalse([call for call in calls if call[2] == "PUT"])
 
     def test_the_panels_goal_button_opens_the_dialog(self):
