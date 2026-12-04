@@ -19,7 +19,7 @@ from aqt.utils import openLink, tooltip
 
 from . import board, delivery, heatmap_ui, home, notify, ui, updates, web
 from . import companion_ui, greeting, inbox_ui, moments, moments_ui, moods, reveal_ui, share, sharing
-from . import password_prompt, password_ui, profile_choice
+from . import password_prompt, password_ui, profile_choice, visibility
 from .inbox import CHALLENGE_ROUTE
 from .language import plural, tr
 from .client import (
@@ -162,12 +162,6 @@ class _CountdownOffer(Enum):
     AFTER_SYNC = auto()
 
 
-class _ChoiceSend(Enum):
-    """Sending the kept "Public profile" answer (profile_choice)."""
-    IDLE = auto()
-    SENDING = auto()
-
-
 class _Retry(Enum):
     """What happens when the kept "Public profile" answer fails again."""
     # The player asked to retry: ask again.
@@ -200,7 +194,8 @@ state = {
     # How often the player answered the card (Not now or a saved password). A poll that started
     # before the latest answer is stale for the card and leaves it as the answer set it.
     "password_answers": 0,
-    "profile_choice": _ChoiceSend.IDLE,
+    # Visibility writes, one at a time per account (the kept sign-up answer and Friends).
+    "visibility": visibility.Writes(lambda work, done: mw.taskman.run_in_background(work, done)),
 }
 
 mw.addonManager.setWebExports(__name__, r"art/(aki|ankilope|anki_tan|bluma)_[a-z0-9_]+\.png")
@@ -1022,7 +1017,9 @@ def submit_account(values, finish):
             finish(None, account_error(e), ui.Ask.CODE if asks else ui.Ask.NOTHING)
             return
         account = {"url": values["url"], "user": answer["user"], "token": answer["token"]}
-        finish(dict(account, **{profile_choice.KEY: unsent}), None)
+        if values["new"]:
+            account[profile_choice.KEY] = unsent
+        finish(account, None)
 
     mw.taskman.run_in_background(work, done)
 
@@ -1038,8 +1035,13 @@ def open_account():
 
 
 def _finish_sign_in(answer):
-    # Any kept "Public profile" answer belonged to the account signed in before.
-    _save_account_config(dict({profile_choice.KEY: None}, **answer))
+    account = {key: value for key, value in answer.items() if key != profile_choice.KEY}
+    _save_account_config(account)
+
+    # A sign-up hands back its unsent "Public profile" answer, or None once the server has it.
+    # Other accounts' kept answers wait until the player signs in to them again.
+    if profile_choice.KEY in answer:
+        _keep_profile_choice(client(), answer[profile_choice.KEY])
     if _profile_choice(client()) is not None and ui.ask_profile_retry(mw):
         _send_profile_choice(_Retry.ASK)
     state["profile"] = None
@@ -1057,18 +1059,25 @@ def _profile_choice(api):
     return profile_choice.pending(config().get(profile_choice.KEY), api)
 
 
+def _keep_profile_choice(api, kept):
+    """Replaces `api`'s account's kept answer with the record `kept`, or forgets it if None."""
+    save_config({profile_choice.KEY: profile_choice.replace(config().get(profile_choice.KEY), api, kept)})
+
+
 def _send_profile_choice(retry):
     """Sends the kept "Public profile" answer and forgets it once the server has it."""
     api = client()
     profile = _profile_choice(api)
-    if profile is None or state["profile_choice"] is _ChoiceSend.SENDING:
+    account = _account_id(api)
+    if profile is None or state["visibility"].waiting(account, visibility.Kind.AUTOMATIC):
         return
-    state["profile_choice"] = _ChoiceSend.SENDING
 
     def done(future):
-        state["profile_choice"] = _ChoiceSend.IDLE
         try:
             future.result()
+        except visibility.Replaced:
+            # The player chose again under Friends before this was sent.
+            return
         except Exception as error:
             print("ankiquest public profile:", error)
             if retry is _Retry.ASK and ui.ask_profile_retry(mw):
@@ -1077,17 +1086,21 @@ def _send_profile_choice(retry):
 
         # Forget it only if it is still this account's answer.
         if _profile_choice(api) is profile:
-            save_config({profile_choice.KEY: None})
+            _keep_profile_choice(api, None)
         if retry is _Retry.ASK:
             tooltip(tr("Profile choice saved."))
 
-    mw.taskman.run_in_background(lambda: profile_choice.send(api, profile), done)
+    state["visibility"].add(account, visibility.Kind.AUTOMATIC, lambda: profile_choice.send(api, profile), done)
 
 
-def drop_profile_choice():
-    """Forgets a kept "Public profile" answer: the player chose again under Friends."""
-    if config().get(profile_choice.KEY) is not None:
-        save_config({profile_choice.KEY: None})
+def change_visibility(api, work, done):
+    """Runs the player's visibility change from Friends after `api`'s account's earlier writes.
+
+    The choice replaces that account's kept sign-up answer, which is then not sent again.
+    """
+    if _profile_choice(api) is not None:
+        _keep_profile_choice(api, None)
+    state["visibility"].add(_account_id(api), visibility.Kind.MANUAL, work, done)
 
 
 def _account_id(api):

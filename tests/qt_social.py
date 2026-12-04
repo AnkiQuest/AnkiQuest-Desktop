@@ -32,7 +32,8 @@ class Social(unittest.TestCase):
         self.api = client.Client("https://quest.test", "hill", "secret")
         self.api._request = self.request
         self.changed = Mock()
-        self.addon = SimpleNamespace(mw=self.mw, client=lambda: self.api, drop_profile_choice=Mock())
+        self.addon = SimpleNamespace(mw=self.mw, client=lambda: self.api, change_visibility=Mock(
+            side_effect=lambda api, work, done: self.mw.taskman.run_in_background(work, done)))
         self.window = ui._Window(self.addon, self.changed)
         self.window._dialog.show()
 
@@ -79,7 +80,8 @@ class Social(unittest.TestCase):
     def test_visibility_failure_keeps_the_servers_choice_and_its_error(self):
         self.loaded()
         self.window._public.click()
-        self.addon.drop_profile_choice.assert_called_once_with()
+        self.assertIs(self.api, self.addon.change_visibility.call_args.args[0], "after this account's earlier writes")
+        self.assertEqual(1, len(self.tasks))
         self.finish(error=client.ServerError(HTTPStatus.FORBIDDEN, "This profile cannot change now."))
         self.assertTrue(self.window._public.isChecked())
         self.assertIn("This profile cannot change now.", self.window._status.text())

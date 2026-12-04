@@ -72,7 +72,8 @@ class _Window:
     def _busy(self):
         return any(job.mode is _Mode.WRITE for job in self._jobs.values())
 
-    def _run(self, key, mode, work, apply, status=None, failed=None):
+    def _run(self, key, mode, work, apply, status=None, failed=None, run=None):
+        """Runs `work` in the background, or with `run(work, done)` when given."""
         # Reopening a goal must not replace an in-flight mutation with a GET.
         if not self._owns() or self._busy():
             return
@@ -98,7 +99,7 @@ class _Window:
             target.clear()
             apply(answer)
 
-        self._addon.mw.taskman.run_in_background(work, done)
+        (run or self._addon.mw.taskman.run_in_background)(work, done)
 
     def _reload(self):
         if self._busy():
@@ -175,9 +176,9 @@ class _Window:
 
     def _visibility(self, checked):
         if "public" in self._people:
-            # The player's choice here replaces a sign-up answer still waiting to be sent.
-            self._addon.drop_profile_choice()
-            self._change(_Social.VISIBILITY, public=checked)
+            # The player's choice replaces a kept sign-up answer and goes after any write of it.
+            self._change(_Social.VISIBILITY, public=checked,
+                         run=lambda work, done: self._addon.change_visibility(self._api, work, done))
 
     def _render_people(self, people):
         selected = self._person()
@@ -211,14 +212,14 @@ class _Window:
         self._group_selected()
         self._person_selected()
 
-    def _change(self, action, **fields):
+    def _change(self, action, run=None, **fields):
         def changed(answer):
             self._render_people(answer)
             self._goals._load()
             self._changed()
 
         self._run("people", _Mode.WRITE, lambda: social_data._change(self._api, action, **fields), changed,
-                  failed=lambda _error: self._render_people(self._people))
+                  failed=lambda _error: self._render_people(self._people), run=run)
 
     def _build_groups(self):
         page = QWidget()
