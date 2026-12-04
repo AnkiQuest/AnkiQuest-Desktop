@@ -1009,7 +1009,7 @@ class HomeTests(unittest.TestCase):
         calls = self.serve({"mode": "backlog", "value": 30, "since": 20000, "chosen": False})
         self.home.sync_goal(prompt=True)
         self.assertEqual(("/api/goal/hill", {"mode": "cards", "value": 80}, "PUT"), calls[-1])
-        self.assertFalse(set(self.home.goals.LEGACY_KEYS) & set(self.settings))
+        self.assertFalse(set(self.settings) & set(self.home.goals.LEGACY_KEYS))
         self.home.goal_ui.goal_dialog.assert_not_called()
         self.assertEqual("cards", self.mw.pm.profile[self.home.PLAN_KEY]["mode"])
         self.home.sync_goal()
@@ -1022,7 +1022,7 @@ class HomeTests(unittest.TestCase):
         self.assertFalse(any(call[2] == "PUT" for call in calls))
         self.home.goal_ui.goal_dialog.assert_not_called()
         self.assertEqual("minutes", self.mw.pm.profile[self.home.PLAN_KEY]["mode"])
-        self.assertFalse(set(self.home.goals.LEGACY_KEYS) & set(self.settings))
+        self.assertFalse(set(self.settings) & set(self.home.goals.LEGACY_KEYS))
 
     def test_a_failed_goal_upload_keeps_the_old_choice_for_the_next_sync(self):
         self.settings.update(goal_mode="cards", goal_cards=80)
@@ -1033,7 +1033,7 @@ class HomeTests(unittest.TestCase):
         self.home.goal_ui.goal_dialog.assert_not_called()
         self.home.sync_goal(prompt=True)
         self.assertEqual(("/api/goal/hill", {"mode": "cards", "value": 80}, "PUT"), calls[-1])
-        self.assertFalse(set(self.home.goals.LEGACY_KEYS) & set(self.settings))
+        self.assertFalse(set(self.settings) & set(self.home.goals.LEGACY_KEYS))
 
     def test_a_dormant_profiles_goal_goes_to_the_first_account_only(self):
         # An older add-on kept one goal for the whole install. The first account to sync takes
@@ -1046,7 +1046,7 @@ class HomeTests(unittest.TestCase):
         self.home.sync_goal()
         puts = [call for call in calls if call[2] == "PUT"]
         self.assertEqual([("/api/goal/hill", {"mode": "cards", "value": 80})], [call[:2] for call in puts])
-        self.assertFalse(set(self.home.goals.LEGACY_KEYS) & set(self.settings))
+        self.assertFalse(set(self.settings) & set(self.home.goals.LEGACY_KEYS))
 
     def test_the_goal_dialog_opens_by_itself_once_per_account_while_no_goal_is_chosen(self):
         calls = self.serve({"mode": "backlog", "value": 30, "since": 20000, "chosen": False})
