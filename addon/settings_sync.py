@@ -15,6 +15,10 @@ SWITCH = "sync_settings"
 # before sync existed.
 CHANGED_KEY = "synced_settings_changed_at"
 
+# The account's answer to the donation prompt; the server's DonationPrompt rule.
+DONATION_PROMPT_KEY = "donation_prompt"
+DONATION_PROMPT_DEFAULT = {"kind": "unasked"}
+
 # Shared key -> (config key, default, allowed range for numbers). A list or dict default is
 # never changed in place.
 KEYS = {
@@ -26,7 +30,7 @@ KEYS = {
     "review_heatmap": ("review_heatmap", True, None),
     "countdowns": (countdowns.CONFIG_KEY, [], None),
     "optimize_reminder": (optimize_reminder.CONFIG_KEY, optimize_reminder.DEFAULT, None),
-    "donation_prompt": ("donation_prompt", {"kind": "unasked"}, None),
+    "donation_prompt": (DONATION_PROMPT_KEY, DONATION_PROMPT_DEFAULT, None),
 }
 
 # Keys only a server with this feature can keep: an older one refuses an unknown value over
@@ -121,7 +125,7 @@ def _valid_donation_prompt(value):
     if kind != "ask_later" or set(value) != {"kind", "until_ms"}:
         return False
     until = value["until_ms"]
-    return type(until) is int and 0 <= until <= 2**63 - 1
+    return type(until) is int and 0 <= until <= optimize_reminder.MAX_MS
 
 
 def usable(key, value):
