@@ -1102,8 +1102,13 @@ def _send_profile_choice(retry):
     account = _account_id(api)
     if profile is None or state["visibility"].waiting(account, visibility.Kind.AUTOMATIC):
         return
+    prefs = mw.pm.profile
 
     def done(future):
+        show_result = (
+            retry is _Retry.ASK and prefs is not None and mw.pm.profile is prefs
+            and home.account(client()) == home.account(api)
+        )
         try:
             future.result()
         except visibility.Replaced:
@@ -1111,14 +1116,14 @@ def _send_profile_choice(retry):
             return
         except Exception as error:
             print("ankiquest public profile:", error)
-            if retry is _Retry.ASK and ui.ask_profile_retry(mw):
+            if show_result and ui.ask_profile_retry(mw):
                 _send_profile_choice(retry)
             return
 
         # Forget it only if it is still this account's answer.
         if _profile_choice(api) is profile:
             _keep_profile_choice(api, None)
-        if retry is _Retry.ASK:
+        if show_result:
             tooltip(tr("Profile choice saved."))
 
     state["visibility"].add(account, visibility.Kind.AUTOMATIC, lambda: profile_choice.send(api, profile), done)

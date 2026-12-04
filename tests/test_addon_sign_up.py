@@ -203,6 +203,34 @@ class SignUp(_HeldTasks):
         self.assertEqual([{"action": "visibility", "public": False}],
                          [body for path, body in Server.received if path == "/api/social/bo"])
 
+    def test_a_failed_retry_only_asks_the_account_that_started_it(self):
+        self.keep_public()
+        Server.social = Server.Social.DROP
+        self.addon._send_profile_choice(self.addon._Retry.ASK)
+        complete = self.start()
+
+        self.addon._finish_sign_in({"url": self.base, "user": "bo", "token": "other-token"})
+        self.addon.ui.ask_profile_retry.reset_mock()
+        self.addon.ui.ask_profile_retry.return_value = True
+        complete()
+
+        self.addon.ui.ask_profile_retry.assert_not_called()
+        self.assertEqual([], self.tasks)
+        self.assertIs(self.public, self.kept("ana"))
+        self.assertIsNone(self.kept("bo"))
+
+    def test_a_saved_choice_finishes_without_notifying_a_different_anki_profile(self):
+        self.keep_public()
+        self.addon._send_profile_choice(self.addon._Retry.ASK)
+        complete = self.start()
+
+        self.mw.pm.profile = {}
+        self.addon.tooltip.reset_mock()
+        complete()
+
+        self.assertIsNone(self.kept("ana"))
+        self.addon.tooltip.assert_not_called()
+
     def test_a_ticked_box_answers_public(self):
         self.create(self.addon.profile_choice.Profile.PUBLIC)
         self.assertEqual([{"action": "visibility", "public": True}], self.visibility())
