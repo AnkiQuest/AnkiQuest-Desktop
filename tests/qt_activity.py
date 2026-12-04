@@ -78,22 +78,31 @@ class Activity(unittest.TestCase):
 
     def test_a_received_share_displays_its_optional_note_as_plain_text(self):
         share = {"kind": "share", "sender": "ana", "title": "Ana shared a win", "body": "I conquered a card!"}
-        note = "A month of practice!\n<b>At last</b>"
-        self.page["items"] = [dict(share, id=4, note=note), dict(share, id=3)]
+        note = "  A month of practice!\n<b>At last</b>  "
+        self.page["items"] = [
+            dict(share, id=5, note=note),
+            dict(share, id=4),
+            dict(share, id=3, note=" \t\n "),
+            dict(share, id=2, note=None),
+            dict(share, id=1, note=""),
+        ]
         self.dialog.reload()
         self.finish()
 
         self.api._request.assert_called_once_with("/api/activity/hill?limit=50")
         rows = self.dialog._inbox._rows
-        with_note, without_note = (rows.itemAt(i).widget().findChildren(QLabel) for i in range(2))
+        with_note = rows.itemAt(0).widget().findChildren(QLabel)
         notes = [label for label in with_note if label.text() == note]
         self.assertEqual(1, len(notes), "the recipient should see the sender’s note once")
         shown = notes[0]
         self.assertEqual(Qt.TextFormat.PlainText, shown.textFormat())
         self.assertTrue(shown.wordWrap())
         self.assertIn(share["body"], [label.text() for label in with_note])
-        self.assertEqual([label.text() for label in with_note if label is not shown],
-                         [label.text() for label in without_note])
+        original_labels = [label.text() for label in with_note if label is not shown]
+        for index, variant in enumerate(("missing", "whitespace", "null", "empty"), start=1):
+            with self.subTest(note=variant):
+                labels = rows.itemAt(index).widget().findChildren(QLabel)
+                self.assertEqual(original_labels, [label.text() for label in labels])
 
     def test_the_recorded_share_shows_the_senders_note(self):
         # The recipient's activity as the server records it (activity_share_note.json).
