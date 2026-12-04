@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -62,6 +63,77 @@ class RealAnki(unittest.TestCase):
                     at, note.cards()[0].id,
                 )
                 self.assertEqual(("不客氣", ""), conquests._local(col, at))
+            finally:
+                col.close()
+
+    def test_optimize_reminder_reads_a_real_collection(self):
+        # lastFsrsOptimize, the FSRS switch, RWKV keys synced from Android and the day cutoff,
+        # as this Anki stores them; deck options open by deck id.
+        from aqt import deckoptions
+        from addon_loader import load_in_package
+        rule = load_in_package("aq_optimize_smoke", "optimize_reminder")
+        self.assertTrue(callable(deckoptions.display_options_for_deck_id))
+        with tempfile.TemporaryDirectory(prefix="ankiquest-optimize-") as folder:
+            # Ten days old, since Anki reads lastFsrsOptimize 0, the first day, as never.
+            path = str(Path(folder) / "collection.anki2")
+            col = Collection(path)
+            col.db.execute("update col set crt = crt - 10 * 86400")
+            col.close()
+            col = Collection(path)
+            try:
+                self.assertEqual(10, col.sched.today)
+                found = rule.inputs(col, 5)
+                self.assertEqual((5, None, 0, [rule.Scheduler.SM2]), (found.now_ms, found.last_optimized_ms, found.reviews_since, found.presets))
+                self.assertEqual(col.decks.get_current_id(), found.deck)
+
+                config = col.decks.all_config()[0]
+                config["rwkvReviewEnabled"] = True
+                col.decks.update_config(config)
+                col.set_config("fsrs", True)
+                col.set_config("lastFsrsOptimize", col.sched.today)
+                col.db.execute(
+                    "insert into revlog (id,cid,usn,ease,ivl,lastIvl,factor,time,type) values (?,1,0,3,1,1,2500,1000,1)",
+                    (col.sched.day_cutoff - 1) * 1000,
+                )
+                # Optimized today: its time is the end of today, so today's answer doesn't count.
+                found = rule.inputs(col, 5)
+                self.assertEqual(
+                    (col.sched.day_cutoff * 1000, 0, [rule.Scheduler.RWKV_CURVE]),
+                    (found.last_optimized_ms, found.reviews_since, found.presets),
+                )
+                col.set_config("lastFsrsOptimize", col.sched.today - 1)
+                found = rule.inputs(col, 5)
+                self.assertEqual(((col.sched.day_cutoff - 86400) * 1000, 1), (found.last_optimized_ms, found.reviews_since))
+            finally:
+                col.close()
+
+    def test_optimize_reminder_opens_a_regular_decks_options_from_a_filtered_deck(self):
+        # Anki opens a filtered deck's options in FilteredDeckConfigDialog, which has no presets
+        # and no Optimize All Presets. Runs Anki's own routing; only the windows are recorded.
+        from aqt import deckoptions
+        from addon_loader import load_in_package
+        ui = load_in_package("aq_optimize_filtered", "optimize_reminder_ui")
+        rule = ui.rule
+        with tempfile.TemporaryDirectory(prefix="ankiquest-optimize-") as folder:
+            col = Collection(str(Path(folder) / "collection.anki2"))
+            try:
+                spanish = col.decks.id("Spanish")
+                col.decks.id("Zoology")
+                filtered = col.decks.new_filtered("Filtered Deck 1")
+                col.decks.select(filtered)
+                opened = []
+                remind = rule.Remind(rule.Since.NEVER, rule.Wording.FSRS)
+                with ExitStack() as stack:
+                    stack.enter_context(patch.object(aqt, "mw", SimpleNamespace(col=col, app=app), create=True))
+                    stack.enter_context(patch.object(deckoptions, "DeckOptionsDialog", lambda _, deck: opened.append(("DeckOptionsDialog", deck["id"]))))
+                    stack.enter_context(patch.object(aqt.dialogs, "open", lambda name, *_, **kwargs: opened.append((name, kwargs.get("deck_id")))))
+                    stack.enter_context(patch.object(ui, "ask", return_value=ui.Choice.OPEN))
+                    stack.enter_context(patch.object(rule, "verdict", return_value=remind))
+                    ui.offer(SimpleNamespace(col=col), {}, Mock())
+
+                # The first regular deck in the deck list; the player's selection stays.
+                self.assertEqual([("DeckOptionsDialog", spanish)], opened)
+                self.assertEqual(filtered, col.decks.get_current_id())
             finally:
                 col.close()
 
