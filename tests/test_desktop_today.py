@@ -516,6 +516,8 @@ class PanelTests(unittest.TestCase):
         self.assertTrue({"today", "history", "settings", "reminders", "inbox"} <= pages)
         for page in pages:
             self.assertIn(page, board.PAGES)
+        self.assertIn(board.link("today", "Today on the web"), html)
+        self.assertEqual("/today", board.PAGES["today"])
         self.assertEqual("/community#reminders", board.PAGES["reminders"])
 
     def test_missing_parts_are_left_out(self):
