@@ -66,9 +66,12 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: tools/package-addon
+      - name: Install ankiquest-ci
+        working-directory: ${{ runner.temp }}
+        run: cargo install --locked --debug --git https://github.com/AnkiQuest/AnkiQuest-Dev --branch master --root . ankiquest-ci
       - name: Stage the fixtures and companion pictures for the add-on tests
         run: |
-          cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- server-data
+          "$RUNNER_TEMP/bin/ankiquest-ci" server-data
           cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- art
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -113,8 +116,11 @@ jobs:
         run: cargo build --locked --manifest-path tools/package-addon/Cargo.toml
       # The tests read AnkiQuest-Server master's shared fixtures and API
       # examples (docs/desktop.md, Server data).
+      - name: Install ankiquest-ci
+        working-directory: ${{ runner.temp }}
+        run: cargo install --locked --debug --git https://github.com/AnkiQuest/AnkiQuest-Dev --branch master --root . ankiquest-ci
       - name: Fetch the server's fixtures and examples
-        run: cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- server-data
+        run: '"$RUNNER_TEMP/bin/ankiquest-ci" server-data'
       # The tests read the companion pictures of the pinned AnkiQuest-Art release,
       # downloaded once per pin: the packager checks each asset's SHA-256
       # against the pin before use, so a cached file can't change a picture.
@@ -157,15 +163,15 @@ jobs:
           persist-credentials: false
           # Renderer updates need the exact master tree behind the stored pictures.
           fetch-depth: 0
+      - name: Install ankiquest-ci
+        working-directory: ${{ runner.temp }}
+        run: cargo install --locked --debug --git https://github.com/AnkiQuest/AnkiQuest-Dev --branch master --root . ankiquest-ci
       - name: Find the base commit's screenshot baseline
         id: baseline
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        with:
-          script: |
-            const baseline = require('./.github/screenshot_baseline.cjs');
-            return await baseline({ github, context, core, dir: `${process.env.RUNNER_TEMP}/baseline` });
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: '"$RUNNER_TEMP/bin/ankiquest-ci" screenshot-baseline --artifact screenshot-baseline --minutes 30'
       - name: Download the screenshot baseline
-        if: steps.baseline.outputs.run-id != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: screenshot-baseline
@@ -176,12 +182,11 @@ jobs:
         id: renderer
         env:
           BASE: ${{ steps.baseline.outputs.base }}
-          SOURCE: ${{ steps.baseline.outputs.source }}
         shell: bash
         run: |
           set -euo pipefail
-          # A push compares with its own drawing. Older committed pictures predate the store workflow.
-          if [[ "$BASE" == "$(git rev-parse HEAD)" || "$SOURCE" == tree ]]; then exit 0; fi
+          # A push compares with its own drawing.
+          if [[ "$BASE" == "$(git rev-parse HEAD)" ]]; then exit 0; fi
           pins() {
             local requirements
             requirements=$(git show "$1:.github/workflows/screenshot_store.yml" |
@@ -282,7 +287,7 @@ jobs:
       screens-artifact: screenshots
       screens-path: build/screenshots
 
-  # The workflows' own scripts (.github/tests).
+  # The shared workflow rules and this repository's (.github/tests).
   workflow-tests:
     name: Workflow tests
     needs: changes
@@ -292,11 +297,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Install ankiquest-ci
+        working-directory: ${{ runner.temp }}
+        run: cargo install --locked --debug --git https://github.com/AnkiQuest/AnkiQuest-Dev --branch master --root . ankiquest-ci
+      - name: Check the shared workflow rules
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: '"$RUNNER_TEMP/bin/ankiquest-ci" workflows'
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '22'
-      - name: Test the workflow scripts
-        run: node --test '.github/tests/*.test.cjs'
+      - name: Test the screenshot workflows
+        run: node --experimental-strip-types --test '.github/tests/*.test.ts'
 
   addon-package:
     name: Add-on archive

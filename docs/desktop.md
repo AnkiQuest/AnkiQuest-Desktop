@@ -40,7 +40,7 @@ The current Anki release covers real host behaviour and rendering.
 
 ```sh
 python -m unittest discover -s tests -p anki_24_11_api.py -v
-cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- server-data
+ankiquest-ci server-data
 cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- art
 python3.9 -m pip install -r tests/requirements-timezone.txt
 PYTHONTZPATH="" python3.9 tests/without_anki.py -v
@@ -93,18 +93,20 @@ The add-on tests run against AnkiQuest-Server `master`. They read:
   clients test against.
 - `tests/api-examples/*.json`: Server's `docs/api/examples/`.
 
-Neither is committed. The packager copies them from a shallow, sparse
-clone of `master`. The current-version Desktop job does this before the tests.
+Neither is committed. AnkiQuest-Dev's `ankiquest-ci` copies them from a
+shallow, sparse clone of `master`. Both Desktop jobs do this before the
+tests:
 
 ```sh
-cargo run --manifest-path tools/package-addon/Cargo.toml -- server-data
+cargo install --locked --git https://github.com/AnkiQuest/AnkiQuest-Dev ankiquest-ci
+ankiquest-ci server-data
 ```
 
 To test a server change before it reaches `master`, copy from its
 checkout instead:
 
 ```sh
-cargo run --manifest-path tools/package-addon/Cargo.toml -- server-data --from ../AnkiQuest-Server
+ankiquest-ci server-data --from ../AnkiQuest-Server
 ```
 
 Never add a fixture or example here: change Server first. A server change
