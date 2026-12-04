@@ -514,6 +514,8 @@ class PanelTests(unittest.TestCase):
         self.assertTrue({"today", "history", "settings", "reminders", "inbox"} <= pages)
         for page in pages:
             self.assertIn(page, board.PAGES)
+        self.assertIn(board.link("today", "Today on the web"), html)
+        self.assertEqual("/today", board.PAGES["today"])
         self.assertEqual("/community#reminders", board.PAGES["reminders"])
 
     def test_missing_parts_are_left_out(self):
@@ -636,7 +638,7 @@ class HomeTests(unittest.TestCase):
             rank=Mock(return_value={"order": ["hill"]}), notifications=Mock(return_value=[]),
             profile=Mock(return_value={"level": 2, "streak": 1, "today": {"streak_minutes": 0, "reviews": 0, "starts_at": 0, "time_ms": 0}}),
             companion=Mock(return_value="ankilope"),
-            deck_settings=Mock(return_value={}),
+            deck_settings=Mock(return_value={}), server_info=Mock(return_value=(frozenset(), None)),
             _request=Mock(return_value={"items": [], "unread_count": 0, "action_count": 0}),
         )
         col = collection(self.db, self.tree, 100, self.cutoff)
@@ -890,6 +892,43 @@ class HomeTests(unittest.TestCase):
         self.assertEqual("Streak minimum reached — syncing", item["title"])
         self.assertNotIn("goal", item["body"].lower())
 
+    def moving_to(self, main, works=True):
+        """Loads capabilities naming `main`, with the token working there when `works`."""
+        self.api.language = "en"
+        self.api.server_info = Mock(return_value=(frozenset({"wins"}), main))
+        there = SimpleNamespace(base=main.rstrip("/") if main else main, devices=Mock())
+        if not works:
+            there.devices.side_effect = OSError("unauthorized")
+        self.home.Client = Mock(return_value=there)
+        self.addon.client = lambda: self.addon.Client(
+            self.settings["url"], self.settings["user"], self.settings["token"], "en")
+        self.mw.pm.profile[self.home.SESSION_KEY] = {"account": ["https://example.test", "hill"], "reviews": 2}
+        self.settings[self.home.SETUP_SHOWN] = ["https://example.test hill"]
+        self.home.local["capabilities"] = None
+        self.home.load_capabilities(self.api)
+        return there
+
+    def test_a_player_moves_to_the_main_address_once_the_token_works_there(self):
+        self.remember("cards", 1)
+        there = self.moving_to("https://anki.example.test")
+        self.home.Client.assert_called_once_with("https://anki.example.test", "hill", "secret", "en")
+        there.devices.assert_called_once_with()
+        self.assertEqual("https://anki.example.test", self.settings["url"])
+        self.assertEqual(["https://anki.example.test", "hill"], self.mw.pm.profile[self.home.PLAN_KEY]["account"])
+        self.assertEqual(["https://anki.example.test", "hill"], self.mw.pm.profile[self.home.SESSION_KEY]["account"])
+        self.assertEqual(["https://anki.example.test hill"], self.settings[self.home.SETUP_SHOWN])
+
+    def test_a_player_stays_when_the_token_fails_at_the_main_address(self):
+        self.moving_to("https://anki.example.test", works=False)
+        self.assertEqual("https://example.test", self.settings["url"])
+        self.assertEqual(["https://example.test", "hill"], self.mw.pm.profile[self.home.SESSION_KEY]["account"])
+
+    def test_a_player_stays_at_the_same_or_a_plain_http_address(self):
+        for main in ("https://example.test", "https://example.test/", "http://anki.example.test", None):
+            self.moving_to(main)
+            self.home.Client.assert_not_called()
+            self.assertEqual("https://example.test", self.settings["url"])
+
     def write_config(self, _, values):
         self.settings = dict(values)
 
@@ -953,7 +992,14 @@ class HomeTests(unittest.TestCase):
             return goal
 
         self.api._request = request
-        self.home.goal_ui = SimpleNamespace(goal_dialog=Mock(return_value=None))
+        self.goal_choice = Mock(return_value=None)
+
+        def offer(parent, chosen, forecast, answered):
+            dialog = Mock()
+            dialog.show.side_effect = lambda: answered(self.goal_choice(parent, chosen, forecast))
+            return dialog
+
+        self.home.goal_ui = SimpleNamespace(goal_dialog=self.goal_choice, goal_offer=offer)
         return calls
 
     def test_an_older_goal_moves_to_the_server_once_and_needs_no_setup(self):
@@ -962,22 +1008,22 @@ class HomeTests(unittest.TestCase):
         self.home.sync_goal(prompt=True)
         self.assertEqual(("/api/goal/hill", {"mode": "cards", "value": 80}, "PUT"), calls[-1])
         self.assertFalse(set(self.settings) & set(self.home.goals.LEGACY_KEYS))
-        self.home.goal_ui.goal_dialog.assert_not_called()
+        self.goal_choice.assert_not_called()
         self.assertEqual("cards", self.mw.pm.profile[self.home.PLAN_KEY]["mode"])
         self.home.sync_goal(prompt=True)
         self.assertEqual(1, sum(1 for call in calls if call[2] == "PUT"))
 
     def test_the_goal_dialog_opens_by_itself_once_per_account_while_no_goal_is_chosen(self):
         calls = self.serve({"mode": "backlog", "value": 30, "since": 20000, "chosen": False})
-        self.home.goal_ui.goal_dialog.return_value = ("backlog", 14)
+        self.goal_choice.return_value = ("backlog", 14)
         self.home.sync_goal(prompt=True)
-        self.home.goal_ui.goal_dialog.assert_called_once()
+        self.goal_choice.assert_called_once()
         self.assertEqual(("/api/goal/hill", {"mode": "backlog", "value": 14}, "PUT"), calls[-1])
         self.assertEqual(["https://example.test hill"], self.settings["goal_setup_shown"])
         self.home.sync_goal(prompt=True)
-        self.home.goal_ui.goal_dialog.assert_called_once()
+        self.goal_choice.assert_called_once()
         self.home.sync_goal(prompt=False)
-        self.home.goal_ui.goal_dialog.assert_called_once()
+        self.goal_choice.assert_called_once()
 
     def test_goal_setup_joins_a_pending_silent_read(self):
         calls = self.serve({"mode": "backlog", "value": 30, "since": 20000, "chosen": False})
@@ -988,7 +1034,7 @@ class HomeTests(unittest.TestCase):
         self.assertEqual(1, len(tasks))
         self.run_task(*tasks.pop())
         self.assertEqual(1, len(calls))
-        self.home.goal_ui.goal_dialog.assert_called_once()
+        self.goal_choice.assert_called_once()
 
     def test_board_renders_back_off_after_a_failed_fetch(self):
         self.api.leaderboard.side_effect = OSError("offline")
@@ -1035,11 +1081,11 @@ class HomeTests(unittest.TestCase):
     def test_a_dismissed_setup_counts_as_shown_and_a_chosen_goal_needs_none(self):
         self.serve({"mode": "backlog", "value": 30, "since": 20000, "chosen": True})
         self.home.sync_goal(prompt=True)
-        self.home.goal_ui.goal_dialog.assert_not_called()
+        self.goal_choice.assert_not_called()
         calls = self.serve({"mode": "backlog", "value": 30, "since": 20000, "chosen": False})
         self.home.sync_goal(prompt=True)
         self.home.sync_goal(prompt=True)
-        self.home.goal_ui.goal_dialog.assert_called_once()
+        self.goal_choice.assert_called_once()
         self.assertFalse([call for call in calls if call[2] == "PUT"])
 
     def test_the_panels_goal_button_opens_the_dialog(self):

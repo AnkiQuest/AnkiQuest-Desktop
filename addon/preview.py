@@ -19,9 +19,11 @@ class _Owner:
     profile: object
     account: tuple
 
+    def _matches_profile(self, manager, api):
+        return self.profile is getattr(manager, "profile", None) and self.account == (api.base, api.user, api.token)
+
     def _owns(self, mw, api):
-        return (self.collection is mw.col and self.profile is getattr(getattr(mw, "pm", None), "profile", None)
-                and self.account == (api.base, api.user, api.token))
+        return self.collection is mw.col and self._matches_profile(getattr(mw, "pm", None), api)
 
 
 state = _empty_cache()
@@ -53,7 +55,12 @@ def _fetch(api, rows_after, now_ms, cache):
     if cache["account"] != account or now_ms - cache["at"] > BASELINE_MAX_AGE_MS:
         cache["baseline"] = int(api.profile().get("last_review_id") or 0)
         cache["account"], cache["at"] = account, now_ms
+    # Closing the profile while a request or a collection read runs retires this cache.
+    if cache is not state:
+        return None
     reviews = rows_to_reviews(rows_after(cache["baseline"]))
+    if cache is not state:
+        return None
     answer = api._request("/api/preview/" + api.user, _body(reviews, account, cache))
     sent = reviews[-1]["id"] if reviews else 0
     cache["seen"] = (account, max(cache["baseline"], sent))
@@ -64,10 +71,11 @@ def refresh(mw, api, show_feedback, say):
     """Shows what an upload would have said; 401 and 404 mean the server keeps this player private."""
     if mw.col is None or not wanted(api):
         return
+    manager = getattr(mw, "pm", None)
     owner = state["owner"]
     if owner is None or not owner._owns(mw, api):
         clear_account()
-        owner = state["owner"] = _Owner(mw.col, getattr(getattr(mw, "pm", None), "profile", None),
+        owner = state["owner"] = _Owner(mw.col, getattr(manager, "profile", None),
                                        (api.base, api.user, api.token))
     if state["request"] is not None:
         return
@@ -75,7 +83,7 @@ def refresh(mw, api, show_feedback, say):
     request = cache["request"] = object()
 
     def work():
-        if cache is not state or not owner._owns(mw, api):
+        if cache is not state or not owner._matches_profile(manager, api):
             return None
         return _fetch(api, lambda since: collection.db.all(PENDING_SQL, since), int(time.time() * 1000), cache)
 

@@ -43,8 +43,10 @@ class _Owner:
     """Profile + collection + account generation -> request -> current UI only."""
 
     def __init__(self, api, dialog=None):
-        self._mw, self._who = state["mw"], _account(api)
-        self._profile, self._collection = self._mw.pm.profile, self._mw.col
+        self._mw = state["mw"]
+        self._api, self._who = api, _account(api)
+        self._manager = self._mw.pm
+        self._profile, self._collection = self._manager.profile, self._mw.col
         self._generation, self._phase = state["generation"], _Phase.OPEN
         self._pending = set()
         if dialog is not None:
@@ -56,11 +58,14 @@ class _Owner:
         self._phase = _Phase.CLOSED
         state["dialogs"].discard(dialog)
 
-    def _owns(self):
+    def _active(self):
+        # Workers use plain profile and lifecycle state captured before they were queued.
         return (self._phase is _Phase.OPEN and self._generation is state["generation"]
-                and self._profile is not None and self._profile is self._mw.pm.profile
-                and self._collection is not None and self._collection is self._mw.col
-                and self._who == _account(state["client"]()))
+                and self._profile is not None and self._profile is self._manager.profile
+                and self._collection is not None and self._who == _account(self._api))
+
+    def _owns(self):
+        return self._active() and self._collection is self._mw.col and self._who == _account(state["client"]())
 
     def _begin(self, offer):
         if not self._owns() or offer in self._pending:
@@ -157,7 +162,7 @@ def poll(quiet=False):
         _set_count(len(offers))
         announce(offers, copies.display_names(inbox), quiet)
 
-    mw.taskman.run_in_background(lambda: copies.inbox(api) if request._owns() else None, done)
+    mw.taskman.run_in_background(lambda: copies.inbox(api) if request._active() else None, done)
 
 
 def announce(offers, names, quiet):
@@ -201,7 +206,7 @@ def _load(api, then, job=_Job.OFFERS):
             return
         then(inbox)
 
-    state["mw"].taskman.run_in_background(lambda: copies.inbox(api) if owner._owns() else None, done)
+    state["mw"].taskman.run_in_background(lambda: copies.inbox(api) if owner._active() else None, done)
 
 
 def open_send():
@@ -243,7 +248,7 @@ def send(api, choice, limit):
         tooltip(tr("Deck copy sent."))
 
     def work():
-        if owner._owns():
+        if owner._active():
             return copies.share(api, owner._collection, deck_id, deck_name, recipients, limit)
         return None
 
@@ -430,7 +435,7 @@ def _import(api, offer, limit, dialog, status, buttons):
         dialog.accept()
         import_package(mw, path)
 
-    mw.taskman.run_in_background(lambda: copies.download(api, offer["id"], target, limit) if owner._owns() else None, done)
+    mw.taskman.run_in_background(lambda: copies.download(api, offer["id"], target, limit) if owner._active() else None, done)
 
 
 def import_package(mw, path):
@@ -461,4 +466,4 @@ def _dismiss(api, offer, holder, status, buttons, owner):
         state["requests"].pop(_Job.POLL, None)
         poll(quiet=True)
 
-    state["mw"].taskman.run_in_background(lambda: copies.dismiss(api, offer["id"]) if owner._owns() else None, done)
+    state["mw"].taskman.run_in_background(lambda: copies.dismiss(api, offer["id"]) if owner._active() else None, done)
