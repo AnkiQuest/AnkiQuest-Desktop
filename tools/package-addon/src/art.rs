@@ -6,6 +6,8 @@
 //! and pictures under `art/` and the release's `poses.json`. Each asset is
 //! downloaded into a cache named by its SHA-256 and checked against the pin
 //! before every use, so a build works offline after the first.
+//! The pin names the repository that published the release; a pin from
+//! before it did means AnkiQuest-Art.
 //! `ANKIQUEST_ART_DIR` names a folder holding the
 //! release assets to use instead of downloading them, for a release not
 //! published yet; they are checked against the pin the same way.
@@ -24,8 +26,12 @@ use crate::zip;
 /// The pin file, at the repository root.
 pub(super) const PIN: &str = "ankiquest-art.json";
 
-/// Where AnkiQuest-Art publishes its release assets.
-const RELEASES: &str = "https://github.com/AnkiQuest/AnkiQuest-Art/releases/download";
+/// The repository of a pin that names none: AnkiQuest-Art published every
+/// release before the pin named its repository.
+const DEFAULT_REPOSITORY: &str = "AnkiQuest/AnkiQuest-Art";
+
+/// The organisation every release repository belongs to.
+const OWNER: &str = "AnkiQuest";
 
 /// The release asset with the add-on's pictures.
 const PICTURES: &str = "addon-art.zip";
@@ -62,14 +68,16 @@ const LICENCE: &str = "art/LICENSE-Anki-tan.md";
 /// Where the assets come from.
 #[derive(Debug, PartialEq)]
 enum Origin {
-    /// The published release with this tag.
-    Release(String),
+    /// The published release `tag` of `repository`.
+    Release { repository: String, tag: String },
     /// A folder of assets, for a release not published yet.
     Local(PathBuf),
 }
 
 /// What the pin file says about the release.
+#[derive(Debug)]
 struct Pin {
+    repository: String,
     tag: Option<String>,
     assets: Value,
 }
@@ -120,7 +128,15 @@ impl Pin {
         let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let value: Value =
             serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+        let repository = value
+            .get("repository")
+            .and_then(Value::as_str)
+            .unwrap_or(DEFAULT_REPOSITORY);
+        if !release_repository(repository) {
+            return Err(format!("{PIN} names an invalid repository {repository}"));
+        }
         Ok(Self {
+            repository: repository.to_owned(),
             tag: value.get("tag").and_then(Value::as_str).map(str::to_owned),
             assets: value.get("assets").cloned().unwrap_or(Value::Null),
         })
@@ -147,7 +163,10 @@ fn origin(pin: &Pin, local: Option<PathBuf>) -> Result<Origin, String> {
         return Ok(Origin::Local(folder));
     }
     match &pin.tag {
-        Some(tag) => Ok(Origin::Release(tag.clone())),
+        Some(tag) => Ok(Origin::Release {
+            repository: pin.repository.clone(),
+            tag: tag.clone(),
+        }),
         None => Err(format!(
             "{PIN} names no AnkiQuest-Art release yet; set {LOCAL_DIR} to a folder with its assets"
         )),
@@ -159,15 +178,16 @@ fn asset(pin: &Pin, origin: &Origin, name: &str) -> Result<Vec<u8>, String> {
     let expected = pin.sha256(name)?;
     let folder = match origin {
         Origin::Local(folder) => folder.clone(),
-        Origin::Release(tag) => {
+        Origin::Release { repository, tag } => {
             let cache = cache()?;
-            download(tag, name, &expected, &cache)?;
+            let url = format!("https://github.com/{repository}/releases/download/{tag}/{name}");
+            download(&url, name, &expected, &cache)?;
             cache
         }
     };
     let path = match origin {
         Origin::Local(_) => folder.join(name),
-        Origin::Release(_) => folder.join(&expected),
+        Origin::Release { .. } => folder.join(&expected),
     };
     let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     verify(name, &bytes, &expected)?;
@@ -190,9 +210,23 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Downloads asset `name` of release `tag` into `cache` as `<sha256>`,
-/// unless a file with the right hash is already there.
-fn download(tag: &str, name: &str, sha256: &str, cache: &Path) -> Result<(), String> {
+/// Whether `repository` is `AnkiQuest/<name>`, a name GitHub allows, so the
+/// pin can't point a download anywhere else.
+fn release_repository(repository: &str) -> bool {
+    let Some((owner, name)) = repository.split_once('/') else {
+        return false;
+    };
+    owner == OWNER
+        && !name.is_empty()
+        && !name.starts_with('.')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
+/// Downloads asset `name` from `url` into `cache` as `<sha256>`, unless a
+/// file with the right hash is already there.
+fn download(url: &str, name: &str, sha256: &str, cache: &Path) -> Result<(), String> {
     let target = cache.join(sha256);
     let cached = fs::read(&target).is_ok_and(|bytes| verify(name, &bytes, sha256).is_ok());
     if cached {
@@ -202,7 +236,6 @@ fn download(tag: &str, name: &str, sha256: &str, cache: &Path) -> Result<(), Str
 
     // A partial download never takes the final name.
     let partial = cache.join(format!("{sha256}.part"));
-    let url = format!("{RELEASES}/{tag}/{name}");
     let status = Command::new("curl")
         .args([
             "--fail",
@@ -212,7 +245,7 @@ fn download(tag: &str, name: &str, sha256: &str, cache: &Path) -> Result<(), Str
             "--output",
         ])
         .arg(&partial)
-        .arg(&url)
+        .arg(url)
         .status()
         .map_err(|e| format!("curl: {e}"))?;
     if !status.success() {
@@ -314,6 +347,7 @@ mod tests {
             .map(|(name, bytes)| ((*name).to_owned(), json!(hex(&Sha256::digest(bytes)))))
             .collect();
         Pin {
+            repository: DEFAULT_REPOSITORY.to_owned(),
             tag: tag.map(str::to_owned),
             assets: Value::Object(hashes),
         }
@@ -391,9 +425,41 @@ mod tests {
             origin(&pin(None, &[]), Some(local)).unwrap()
         );
         assert_eq!(
-            Origin::Release("art-1".to_owned()),
+            Origin::Release {
+                repository: DEFAULT_REPOSITORY.to_owned(),
+                tag: "art-1".to_owned()
+            },
             origin(&pin(Some("art-1"), &[]), None).unwrap()
         );
+    }
+
+    #[test]
+    fn the_pin_names_the_release_repository() {
+        let folder = TempDir::new().unwrap();
+        let path = folder.path().join(PIN);
+        let read = |text: &str| {
+            fs::write(&path, text).unwrap();
+            Pin::read(&path)
+        };
+
+        let old = read(r#"{"tag": "art-1"}"#).unwrap();
+        assert_eq!(DEFAULT_REPOSITORY, old.repository);
+        let moved = read(r#"{"repository": "AnkiQuest/ankiquest.github.io", "tag": "art-24"}"#);
+        assert_eq!("AnkiQuest/ankiquest.github.io", moved.unwrap().repository);
+
+        for repository in [
+            "Other/repo",
+            "AnkiQuest/",
+            "AnkiQuest/../x",
+            "AnkiQuest/a?b",
+            "AnkiQuest",
+        ] {
+            let error = read(&format!(r#"{{"repository": "{repository}"}}"#)).unwrap_err();
+            assert!(
+                error.contains("invalid repository"),
+                "{repository}: {error}"
+            );
+        }
     }
 
     #[test]
@@ -428,7 +494,7 @@ mod tests {
         let cache = TempDir::new().unwrap();
         let sha = hex(&Sha256::digest(b"cached"));
         fs::write(cache.path().join(&sha), b"cached").unwrap();
-        download("art-0", PICTURES, &sha, cache.path()).unwrap();
+        download("https://invalid.test/", PICTURES, &sha, cache.path()).unwrap();
     }
 
     #[test]
