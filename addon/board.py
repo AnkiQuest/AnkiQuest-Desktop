@@ -335,7 +335,7 @@ def links(unread, translate, actions=0):
     found = "".join(
         link(page, translate(text))
         for page, text in (
-            ("today", "Today"), ("history", "History"), ("board", "Leaderboard"),
+            ("today", "Today on the web"), ("history", "History"), ("board", "Leaderboard"),
             ("challenges", "Friends"), ("reminders", "Reminders"), ("settings", "Website settings"),
         )
     )

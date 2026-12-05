@@ -481,17 +481,199 @@ class RefreshTests(unittest.TestCase):
             self.addon.refresh(False)
         self.assertEqual(self.mw.pm.profile["ankiquestReviewOffsets"], {101: -60})
 
-    def test_answering_a_card_records_the_offset_of_that_answer(self):
-        answered = int(time.time() * 1000)
-        self.mw.col.db.scalar = Mock(return_value=answered)
-        self.addon.on_answer(None, SimpleNamespace(id=7), 3)
-        self.mw.col.db.scalar.assert_called_once_with("select max(id) from revlog where cid = ?", 7)
-        self.assertEqual(
-            self.mw.pm.profile["ankiquestReviewOffsets"],
-            {answered: self.addon.review_offsets.offset_at(answered)},
-            "kept until a later upload sends it",
+    def use_revlog(self):
+        """A real revlog, tasks that wait, and the clock at `self.now` ms."""
+        self.db = sqlite3.connect(":memory:")
+        self.addCleanup(self.db.close)
+        self.db.execute("create table revlog (id integer primary key, cid integer, lastIvl integer, ivl integer, "
+                        "time integer, type integer, ease integer)")
+        self.mw.col.db = SimpleNamespace(
+            all=lambda sql, *args: self.db.execute(sql, args).fetchall(),
+            scalar=Mock(side_effect=lambda sql, *args: (self.db.execute(sql, args).fetchone() or [None])[0]),
         )
+        self.queued = []
+        self.mw.taskman.run_in_background = lambda work, done=None, uses_collection=False: self.queued.append((work, done))
+        self.now = int(time.time() * 1000)
+        clock = patch.object(self.addon.time, "time", side_effect=lambda: self.now / 1000)
+        clock.start()
+        self.addCleanup(clock.stop)
+
+        # The tests about offsets leave the rest of an upload alone.
+        self.addon._upload_prefs(self.api).update(through=self.now - 1, shared=[])
+        resend = patch.object(self.addon.ease_resend, "load", return_value=self.addon.ease_resend.Resend.DONE)
+        resend.start()
+        self.addCleanup(resend.stop)
+
+    def answer(self, card_id=7, shown_s=1):
+        """Answers a card shown `shown_s` seconds ago: Anki writes the row just before the hook."""
+        shown = self.now / 1000
+        self.now += shown_s * 1000
+        row = self.now
+        self.db.execute("insert into revlog values (?, ?, 1, 3, 1000, 1, 3)", (row, card_id))
+        self.now += 20
+        self.addon.on_answer(None, SimpleNamespace(id=card_id, timer_started=shown), 3)
+        return row
+
+    def run_queued(self):
+        while self.queued:
+            self.run_task(*self.queued.pop(0))
+
+    def journal(self):
+        return self.addon.review_offsets.journal(self.mw.pm.profile)
+
+    def test_answering_reads_the_revlog_off_the_main_thread(self):
+        self.use_revlog()
+        self.api.upload.side_effect = OSError("offline")
+        row = self.answer()
+        self.mw.col.db.scalar.assert_not_called()
+        with patch("builtins.print"):
+            self.run_queued()
+        self.assertEqual({row: self.addon.review_offsets.offset_at(row)}, self.journal(),
+                         "kept until a later upload sends it")
         self.api.upload.assert_called_once()
+
+    def test_the_upload_after_an_answer_carries_its_offset(self):
+        self.use_revlog()
+        with patch.object(self.addon.review_offsets, "offset_at", return_value=-60):
+            self.answer()
+        self.run_queued()
+        stamped = self.api.upload.call_args.args[0][0]
+        self.assertEqual(-60, stamped["offset_west_min"])
+        self.assertEqual({}, self.journal(), "uploaded entries are dropped")
+
+    def test_an_answer_made_signed_out_keeps_its_offset_for_the_later_upload(self):
+        self.use_revlog()
+        self.api.configured = False
+        self.addon.preview = Mock()
+        with patch.object(self.addon.review_offsets, "offset_at", return_value=-60):
+            row = self.answer()
+            self.run_queued()
+        self.assertEqual({row: -60}, self.journal())
+        self.api.upload.assert_not_called()
+
+        self.api.configured = True
+        self.addon.refresh(False)
+        self.run_queued()
+        self.assertEqual([-60], [r["offset_west_min"] for r in self.api.upload.call_args.args[0]])
+
+    def test_an_answer_made_when_sign_in_is_needed_keeps_its_offset(self):
+        self.use_revlog()
+        target = self.addon.UploadTarget(self.mw.col, self.mw.pm.profile, (self.api.base, self.api.user, self.api.token))
+        self.addon.state["upload"] = self.addon._NeedsSignIn(target, "Sign in again")
+        row = self.answer()
+        self.run_queued()
+        self.assertIn(row, self.journal())
+        self.api.upload.assert_not_called()
+
+    def test_two_queued_answers_on_one_card_stamp_their_own_reviews(self):
+        self.use_revlog()
+        offsets = self.addon.review_offsets
+        with patch.object(offsets, "offset_at", return_value=-60):
+            self.answer()
+        with patch.object(offsets, "offset_at", return_value=180):
+            self.answer()
+        self.run_queued()
+        sent = {r["id"]: r["offset_west_min"] for call in self.api.upload.call_args_list for r in call.args[0]}
+        self.assertEqual([-60, 180], [sent[k] for k in sorted(sent)])
+
+    def test_a_timezone_change_before_the_lookup_keeps_the_answers_offset(self):
+        self.use_revlog()
+        offsets = self.addon.review_offsets
+        with patch.object(offsets, "offset_at", return_value=-60):
+            self.answer()
+        with patch.object(offsets, "offset_at", return_value=180):
+            self.run_queued()
+        self.assertEqual([-60], [r["offset_west_min"] for r in self.api.upload.call_args.args[0]])
+
+    def test_an_undone_answer_does_not_stamp_the_cards_previous_review(self):
+        # The previous review came in through AnkiWeb minutes ago; it isn't this computer's.
+        self.use_revlog()
+        self.db.execute("insert into revlog values (?, 7, 1, 3, 1000, 1, 3)", (self.now - 60_000,))
+        row = self.answer()
+        self.db.execute("delete from revlog where id = ?", (row,))
+        self.run_queued()
+        self.assertEqual({}, self.journal())
+
+    def test_answers_left_at_close_are_stamped_by_the_next_upload(self):
+        # Anki closed before the lookup ran: what the hook noted is in the profile.
+        self.use_revlog()
+        with patch.object(self.addon.review_offsets, "offset_at", return_value=-60):
+            self.answer()
+        self.queued.clear()
+        self.addon.state["upload"] = None
+        self.addon.refresh(False)
+        self.run_queued()
+        self.assertEqual([-60], [r["offset_west_min"] for r in self.api.upload.call_args.args[0]])
+        self.assertEqual({}, self.journal())
+
+    def test_a_failed_lookup_is_tried_again_and_does_not_stop_the_upload(self):
+        self.use_revlog()
+        read = self.mw.col.db.scalar.side_effect
+        self.mw.col.db.scalar.side_effect = OSError("locked")
+        self.api.upload.side_effect = OSError("offline")
+        with patch("builtins.print"):
+            row = self.answer()
+            self.run_queued()
+        self.api.upload.assert_called_once()
+        self.assertEqual({}, self.journal())
+
+        self.mw.col.db.scalar.side_effect = read
+        self.addon.state["upload"] = None
+        self.api.upload.side_effect = None
+        self.addon.refresh(False)
+        self.run_queued()
+        sent = self.api.upload.call_args.args[0]
+        self.assertEqual([row], [r["id"] for r in sent if "offset_west_min" in r])
+
+    def test_an_offset_found_after_its_review_was_uploaded_is_sent_once(self):
+        # The lookup fails, so the upload sends the review without its offset and moves past it.
+        self.use_revlog()
+        read = self.mw.col.db.scalar.side_effect
+        self.mw.col.db.scalar.side_effect = OSError("locked")
+        with patch.object(self.addon.review_offsets, "offset_at", return_value=-60), patch("builtins.print"):
+            row = self.answer()
+            self.run_queued()
+        self.assertEqual([None], [r.get("offset_west_min") for r in self.api.upload.call_args.args[0]])
+        self.assertEqual(row, self.addon._upload_prefs(self.api)["through"])
+
+        # The lookup works again after the undo window: the next upload resends that review once.
+        self.mw.col.db.scalar.side_effect = read
+        self.now += self.addon.UNDO_WINDOW_MS + 1_000
+        self.addon.refresh(False)
+        self.run_queued()
+        sent = self.api.upload.call_args.args[0]
+        self.assertEqual([(row, -60)], [(r["id"], r.get("offset_west_min")) for r in sent])
+        self.assertEqual(row, self.addon._upload_prefs(self.api)["through"])
+        self.addon.refresh(False)
+        self.run_queued()
+        self.assertEqual([], self.api.upload.call_args.args[0])
+        self.assertEqual({}, self.journal())
+        self.assertEqual([], self.addon.review_offsets.pending(self.mw.pm.profile))
+
+    def test_an_offset_found_while_an_upload_runs_is_kept(self):
+        # The upload's own lookup fails; the answer's lookup finds the row before the upload ends.
+        self.use_revlog()
+        read = self.mw.col.db.scalar.side_effect
+        self.mw.col.db.scalar.side_effect = [OSError("locked")]
+        with patch.object(self.addon.review_offsets, "offset_at", return_value=-60):
+            row = self.answer()
+        (lookup, settled), (upload, uploaded) = self.queued
+        self.queued.clear()
+        result = Future()
+        with patch("builtins.print"):
+            result.set_result(upload())
+        self.mw.col.db.scalar.side_effect = read
+        self.run_task(lookup, settled)
+        uploaded(result)
+        self.assertEqual([None], [r.get("offset_west_min") for r in self.api.upload.call_args.args[0]])
+
+        # The next upload sends the offset the answer's lookup found.
+        self.addon.refresh(False)
+        self.run_queued()
+        sent = self.api.upload.call_args.args[0]
+        self.assertEqual([(row, -60)], [(r["id"], r.get("offset_west_min")) for r in sent])
+        self.assertEqual({}, self.journal())
+
 
 if __name__ == "__main__":
     unittest.main()

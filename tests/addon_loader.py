@@ -87,7 +87,7 @@ def fake_anki(test, mw):
     aqt = ModuleType("aqt")
     aqt.mw, aqt.gui_hooks = mw, _Hooks()
     utils = ModuleType("aqt.utils")
-    utils.tooltip, utils.openLink, utils.showInfo = Mock(), Mock(), Mock()
+    utils.tooltip, utils.openLink, utils.showInfo, utils.show_info = Mock(), Mock(), Mock(), Mock()
     addons = ModuleType("aqt.addons")
     addons.AddonMeta, addons.InstallError = AddonMeta, InstallError
     qt = ModuleType("aqt.qt")

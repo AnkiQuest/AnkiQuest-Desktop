@@ -37,7 +37,7 @@ jobs:
       code: ${{ steps.changed.outputs.code }}
     steps:
       - id: changed
-        uses: AnkiQuest/AnkiQuest-Dev/.github/actions/code-changed@master
+        uses: AnkiQuest/Dev/.github/actions/code-changed@master
         with:
           docs: |
             *.md
@@ -292,13 +292,13 @@ jobs:
 
   # The README banner and social preview, drawn from this commit's
   # screenshots and the duo master of the pinned AnkiQuest-Art release by
-  # AnkiQuest-Dev's shared tool (docs/graphics/banner.toml). It runs when
+  # AnkiQuest/Dev's shared tool (docs/graphics/banner.toml). It runs when
   # the screenshots differ from the baseline too: the banner follows the
   # drawing, not the baseline.
   banner:
     needs: [changes, screenshots]
     if: ${{ !cancelled() && needs.changes.outputs.code == 'true' && needs.screenshots.result != 'skipped' }}
-    uses: AnkiQuest/AnkiQuest-Dev/.github/workflows/banner.yml@master
+    uses: AnkiQuest/Dev/.github/workflows/banner.yml@master
     with:
       screens-artifact: screenshots
       screens-path: build/screenshots
