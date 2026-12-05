@@ -89,6 +89,8 @@ MOOD_LINES = {
     DEAD: "Your companion has been waiting a month or more.",
 }
 
+NIGHT_LINE = "Asleep: your %d-day streak wakes up with you."
+
 # A counted day's pose by heat: the first streak length each pose starts at, hottest first.
 HEAT = (("legend_days", "aki_streak_legend"), ("blazing_days", "aki_streak_blazing"), ("hot_days", "aki_streak_hot"))
 
@@ -124,10 +126,73 @@ _FLAMES = {
 }
 
 
+class Yesterday(Enum):
+    """How the study day before today ended, as `night` in streak_moods.json names it."""
+    COUNTED = "counted"
+    PROTECTED = "protected"
+    MISSED = "missed"
+    UNKNOWN = "unknown"
+
+
+# The night window's rule: the usual first study time from the last RECENT_DAYS studied days,
+# DEFAULT_USUAL with fewer than MIN_DAYS of them.
+DAY_MINUTES = 24 * 60
+HOUR_MINUTES = 60
+DEFAULT_USUAL = "08:00"
+RECENT_DAYS = 14
+MIN_DAYS = 3
+
+# Night asleep with a streak: the streak is alive but today has not counted yet.
+NIGHT_FLAME = Flame.UNLIT
+
+
+def after_rollover(time, rollover_hour):
+    """Minutes after the study day's rollover for a local `HH:MM` time."""
+    hours, minutes = (int(part) for part in time.split(":"))
+    return (hours * HOUR_MINUTES + minutes - rollover_hour * HOUR_MINUTES) % DAY_MINUTES
+
+
+def usual_first_study(first_reviews, rollover_hour):
+    """The usual first study time, in minutes after rollover: the median (lower middle for an even
+    count) of the last RECENT_DAYS first-review times, DEFAULT_USUAL with fewer than MIN_DAYS."""
+    recent = sorted(after_rollover(time, rollover_hour) for time in list(first_reviews)[-RECENT_DAYS:])
+    if len(recent) < MIN_DAYS:
+        return after_rollover(DEFAULT_USUAL, rollover_hour)
+    return recent[(len(recent) - 1) // 2]
+
+
+@dataclass(frozen=True)
+class Night:
+    """What the night rule needs: the local time `now` (HH:MM), the day's `rollover_hour`, the
+    first-review times of recent studied days (oldest first) and how yesterday ended."""
+    now: str
+    rollover_hour: int
+    first_reviews: tuple
+    yesterday: Yesterday
+
+    def window(self):
+        """Whether now is from the rollover up to, not including, the usual first study time."""
+        usual = usual_first_study(self.first_reviews, self.rollover_hour)
+        return after_rollover(self.now, self.rollover_hour) < usual
+
+
 class Goal(Enum):
     """Whether today's daily goal is reached."""
     OPEN = auto()
     REACHED = auto()
+
+
+class Studied(Enum):
+    """Whether the player has ever studied: the profile's `lifetime.reviews > 0`
+    (`away_run` in streak_moods.json)."""
+    NEVER = auto()
+    EVER = auto()
+
+    @classmethod
+    def of(cls, profile):
+        lifetime = (profile or {}).get("lifetime")
+        reviews = lifetime.get("reviews") if isinstance(lifetime, dict) else 0
+        return cls.EVER if int(reviews or 0) > 0 else cls.NEVER
 
 
 @dataclass(frozen=True)
@@ -380,7 +445,7 @@ _THAWING_MOODS = {Stage.QUARTER: THAWING, Stage.HALF: HOPEFUL, Stage.THREE_QUART
 _STREAK_MOODS = {Stage.STARTED: SAD, Stage.QUARTER: SAD, Stage.HALF: HOPEFUL, Stage.THREE_QUARTERS: ALMOST}
 
 
-def streak_mood(state, reviews, stage, streak, history, goal, thresholds=None):
+def streak_mood(state, reviews, stage, streak, history, goal, thresholds=None, *, night=None):
     """Today's streak mood for a day verdict `state` with `reviews` so far at `stage` toward the
     minimum, a `streak` of that many days and the day's freeze and review `history`.
     The debug menu can override the thresholds pinned by tests/fixtures/streak_moods.json."""
@@ -389,6 +454,9 @@ def streak_mood(state, reviews, stage, streak, history, goal, thresholds=None):
         return FIRE
     if state == UNKNOWN:
         return MOOD_UNKNOWN
+
+    if _sleeps(state, streak, night):
+        return ASLEEP
 
     # A moved review threshold moves the hopeful boundary without changing the shared stages.
     limits = DEFAULT_THRESHOLDS | (thresholds or {})
@@ -409,6 +477,14 @@ def streak_mood(state, reviews, stage, streak, history, goal, thresholds=None):
             and 0 < history.day_left_ms <= limits["freeze_window_minutes"] * MINUTE_MS):
         return MOOD_FREEZE
     return _STREAK_MOODS[stage]
+
+
+def _sleeps(state, streak, night):
+    """Whether the night rule puts a comfortable companion to sleep: no review yet, in the night
+    window, the streak alive and yesterday counted."""
+    if night is None or state != PENDING:
+        return False
+    return streak > 0 and night.yesterday == Yesterday.COUNTED and night.window()
 
 
 def _hopeful_stage(reviews, stage, hopeful):
@@ -452,8 +528,10 @@ def streak_pose(chosen, streak, thresholds=None):
     return pose_art(AKI_POSES, _mood_pose_name(chosen, streak, thresholds))
 
 
-def flame(chosen):
-    """The flame beside the streak number for a streak mood."""
+def flame(chosen, streak=0):
+    """The flame beside the streak number for a streak mood; asleep with a streak is the night's."""
+    if chosen == ASLEEP and streak > 0:
+        return NIGHT_FLAME
     return _FLAMES[chosen]
 
 
@@ -467,8 +545,8 @@ def frozen_run(heatmap):
     return days
 
 
-def away_run(heatmap):
-    """The unstudied days through yesterday, counted only after a known study or frozen day."""
+def away_run(heatmap, studied=Studied.NEVER):
+    """Days away through yesterday, including a full heatmap when lifetime reviews confirm earlier study."""
     days = 0
     for cell in reversed((heatmap or [])[:-1]):
         if not isinstance(cell, dict):
@@ -479,7 +557,18 @@ def away_run(heatmap):
         if state != "none":
             return 0
         days += 1
-    return 0
+    return days if studied is Studied.EVER else 0
+
+
+def yesterday(heatmap):
+    """How yesterday ended, from a profile's heatmap whose last cell is today."""
+    cells = heatmap or []
+    if len(cells) < 2 or not isinstance(cells[-2], dict):
+        return Yesterday.UNKNOWN
+    cell = cells[-2]
+    if cell.get("frozen") is True:
+        return Yesterday.PROTECTED
+    return Yesterday.COUNTED if cell.get("state") == "met" else Yesterday.MISSED
 
 
 def freeze_picture(companion, frozen_days, end, shown_end):
@@ -507,25 +596,25 @@ def _stage(view):
     return Stage.of(int(today.get("time_ms") or 0), int(today.get("streak_minutes") or 0))
 
 
-def today_mood(view, goal, thresholds=None, *, now_ms=None):
+def today_mood(view, goal, thresholds=None, *, now_ms=None, night=None):
     """The displayed profile's streak mood: the one streak rule every surface uses."""
     view = view or {}
     heatmap = view.get("heatmap")
     ends = view.get("day_ends_at")
     day_left = ends - now_ms if ends and now_ms is not None else None
     freezes = int(view.get("stored_freezes") or 0) if view.get("freezes_enabled") else 0
-    history = History(frozen_run(heatmap), away_run(heatmap), freezes, day_left)
-    return streak_mood(day_state(view), _reviews_today(view), _stage(view), _streak(view), history, goal, thresholds)
+    history = History(frozen_run(heatmap), away_run(heatmap, Studied.of(view)), freezes, day_left)
+    return streak_mood(day_state(view), _reviews_today(view), _stage(view), _streak(view), history, goal, thresholds, night=night)
 
 
-def today_pose(companion, view, goal, thresholds=None):
+def today_pose(companion, view, goal, thresholds=None, *, now_ms=None, night=None):
     """`companion`'s pose for the displayed profile's day; None for no companion."""
-    return mood_pose(companion, today_mood(view, goal, thresholds), _streak(view))
+    return mood_pose(companion, today_mood(view, goal, thresholds, now_ms=now_ms, night=night), _streak(view))
 
 
-def today_flame(view, goal, thresholds=None):
+def today_flame(view, goal, thresholds=None, *, now_ms=None, night=None):
     """The flame beside the displayed profile's streak number."""
-    return flame(today_mood(view, goal, thresholds))
+    return flame(today_mood(view, goal, thresholds, now_ms=now_ms, night=night), _streak(view))
 
 
 def mood_pose(companion, chosen, streak, thresholds=None):
@@ -548,7 +637,7 @@ def forced_pose(companion, name):
 
 def mood_line(chosen, streak):
     """The companion tab's line for a mood, untranslated, and the values for its `%d`."""
-    text = MOOD_LINES[chosen]
+    text = NIGHT_LINE if chosen == ASLEEP and streak > 0 else MOOD_LINES[chosen]
     if "%d" not in text:
         return text, ()
 
