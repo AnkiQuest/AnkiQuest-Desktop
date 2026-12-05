@@ -1,4 +1,4 @@
-# What AnkiQuest-Dev's ankiquest-ci (tools/ci) needs to know about this repository.
+# What AnkiQuest/Dev's ankiquest-ci (tools/ci) needs to know about this repository.
 
 server_data:
   - {from: tests/fixtures, to: tests/fixtures}
