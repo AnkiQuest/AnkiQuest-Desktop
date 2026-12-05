@@ -54,6 +54,7 @@ enum Origin {
 }
 
 /// What the pin file says about the release.
+#[derive(Debug)]
 struct Pin {
     /// The repository that published it, if the pin names one.
     repository: Option<String>,
@@ -416,17 +417,29 @@ mod tests {
         let cache = TempDir::new().unwrap();
         let sha = hex(&Sha256::digest(b"new"));
 
-        let error = download(&source, &format!("{}/rules-1/{ASSET}", source.releases), ASSET, &sha, cache.path(), &mut |_| {
-            Err("not attested".to_owned())
-        })
+        let error = download(
+            &source,
+            &format!("{}/rules-1/{ASSET}", source.releases),
+            ASSET,
+            &sha,
+            cache.path(),
+            &mut |_| Err("not attested".to_owned()),
+        )
         .unwrap_err();
         assert_eq!("not attested", error);
         assert_eq!(0, fs::read_dir(cache.path()).unwrap().count());
 
-        download(&source, &format!("{}/rules-1/{ASSET}", source.releases), ASSET, &sha, cache.path(), &mut |file| {
-            assert_eq!(b"new".to_vec(), fs::read(file).unwrap());
-            Ok(())
-        })
+        download(
+            &source,
+            &format!("{}/rules-1/{ASSET}", source.releases),
+            ASSET,
+            &sha,
+            cache.path(),
+            &mut |file| {
+                assert_eq!(b"new".to_vec(), fs::read(file).unwrap());
+                Ok(())
+            },
+        )
         .unwrap();
         assert_eq!(b"new".to_vec(), fs::read(cache.path().join(&sha)).unwrap());
     }
@@ -437,10 +450,17 @@ mod tests {
         let sha = hex(&Sha256::digest(b"cached"));
         fs::write(cache.path().join(&sha), b"cached").unwrap();
         let mut attested = 0;
-        download(&TEST, "https://example.invalid/art-0/asset.bin", ASSET, &sha, cache.path(), &mut |_| {
-            attested += 1;
-            Ok(())
-        })
+        download(
+            &TEST,
+            "https://example.invalid/art-0/asset.bin",
+            ASSET,
+            &sha,
+            cache.path(),
+            &mut |_| {
+                attested += 1;
+                Ok(())
+            },
+        )
         .unwrap();
         assert_eq!(0, attested, "a cached asset was checked when it was cached");
     }
