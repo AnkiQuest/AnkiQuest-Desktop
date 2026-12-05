@@ -5,6 +5,7 @@ import unittest
 from copy import deepcopy
 from itertools import product
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import test_deck_completion as fixture
@@ -73,6 +74,19 @@ class Announcements(unittest.TestCase):
 
     def record(self):
         return self.addon.delivery._record(self.mw.pm.profile, self.api)
+
+    def test_a_dormant_profiles_inbox_cursor_goes_to_the_first_account_once(self):
+        # A profile last used before per-account delivery keeps one inbox cursor. The first
+        # account to poll takes it; later accounts and later polls don't.
+        self.mw.pm.profile.update(ankiquestInboxCursor=17, ankiquestSeenDeckCopies=["4"], ankiquestStreakDay=20000)
+        first = self.record()
+        self.assertEqual((17, ["4"], 20000), (first["cursor"], first["copies"], first["warned"]))
+        first["cursor"] = 21
+
+        other = SimpleNamespace(base=self.api.base, user="ana")
+        second = self.addon.delivery._record(self.mw.pm.profile, other)
+        self.assertEqual((0, [], None), (second["cursor"], second["copies"], second["warned"]))
+        self.assertEqual(21, self.record()["cursor"])
 
     def test_quiet_hours_hold_messages_until_the_boundary(self):
         self.record()["reminders"] = {"quiet_start": 22, "quiet_end": 9}

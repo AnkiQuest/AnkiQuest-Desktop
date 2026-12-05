@@ -398,6 +398,7 @@ def sync_goal(prompt=False):
         return
     request = _GoalRequest(account(api), mw.pm, mode)
     local["goal_request"] = request
+    # An older add-on's goal goes to the first account that syncs, then its keys go.
     legacy = goals.legacy_goal(addon().config())
 
     def active():
@@ -564,6 +565,7 @@ def countdown_view():
 
 
 def board_view(api, profile=None):
+    board_data._adopt_old(mw.pm.profile, api)
     query = board_data._chosen(mw.pm.profile, api)
     if local["board_account"] != account(api) or local["board"] is not None and local["board"].query != query:
         local["board"] = None
@@ -784,6 +786,7 @@ def refresh_board(mode=_BoardFetch.AUTOMATIC):
         if mode is _BoardFetch.AUTOMATIC and time.monotonic() * 1000 < retry.at:
             return
         delay = min(retry.delay * 2, BOARD_RETRY_CAP_MS)
+    board_data._adopt_old(mw.pm.profile, api)
     request = _BoardRequest(account(api), mw.pm, board_data._chosen(mw.pm.profile, api))
     local["board_request"] = request
 
