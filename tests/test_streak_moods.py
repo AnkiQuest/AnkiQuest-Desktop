@@ -36,6 +36,15 @@ AKI_MOOD_POSES = {
 }
 
 
+def night(case):
+    """The night rule's inputs of a shared mood case; None when the case leaves the night out."""
+    given = case.get("night")
+    if given is None:
+        return None
+    return moods.Night(given["now"], given["rollover_hour"], tuple(given["first_reviews"]),
+                       moods.Yesterday(given["yesterday"]))
+
+
 class StreakMoods(unittest.TestCase):
     def setUp(self):
         self.fixture = json.loads(FIXTURE.read_text("utf-8"))
@@ -49,7 +58,7 @@ class StreakMoods(unittest.TestCase):
                 goal = moods.Goal.REACHED if today["goal_reached"] else moods.Goal.OPEN
                 stage = moods.Stage.of(today["time_ms"], today["streak_minutes"])
                 history = moods.History(today["frozen_days"], today["days_away"], today["freezes"], today["day_left_ms"])
-                found = moods.streak_mood(today["state"], today["reviews"], stage, today["streak"], history, goal)
+                found = moods.streak_mood(today["state"], today["reviews"], stage, today["streak"], history, goal, night=night(case))
                 self.assertEqual(case["expected"]["mood"], found)
                 pose = moods.pose_art(moods.AKI_POSES, case["expected"]["pose"])
                 self.assertEqual(pose, moods.streak_pose(found, today["streak"]))
@@ -102,6 +111,70 @@ class StreakMoods(unittest.TestCase):
         older["today"] = {"reviews": 4, "minutes": 10, "streak_minutes": 20}
         self.assertEqual(moods.HOPEFUL, moods.today_mood(older, moods.Goal.OPEN))
 
+    def test_every_shared_usual_first_study_time(self):
+        if "night" not in self.fixture:
+            self.skipTest("the shared fixture carries no night rule yet")
+        rule = self.fixture["night"]
+        self.assertEqual((rule["default_usual"], rule["recent_days"], rule["min_days"]),
+                         (moods.DEFAULT_USUAL, moods.RECENT_DAYS, moods.MIN_DAYS))
+        self.assertEqual(rule["flame"], moods.NIGHT_FLAME.value)
+        for case in rule["usual_cases"]:
+            with self.subTest(case=case["name"]):
+                rollover = case["rollover_hour"]
+                self.assertEqual(moods.after_rollover(case["expected"], rollover),
+                                 moods.usual_first_study(case["first_reviews"], rollover))
+
+    def test_asleep_at_night_with_a_streak_has_its_own_flame_and_line(self):
+        self.assertEqual(moods.Flame.UNLIT, moods.flame(moods.ASLEEP, 12))
+        self.assertEqual(moods.Flame.NONE, moods.flame(moods.ASLEEP, 0))
+        self.assertEqual((moods.NIGHT_LINE, (12,)), moods.mood_line(moods.ASLEEP, 12))
+        self.assertEqual((moods.MOOD_LINES[moods.ASLEEP], ()), moods.mood_line(moods.ASLEEP, 0))
+
+    def test_studied_is_lifetime_reviews_above_zero(self):
+        self.assertIs(moods.Studied.NEVER, moods.Studied.of(None))
+        self.assertIs(moods.Studied.NEVER, moods.Studied.of({}))
+        self.assertIs(moods.Studied.NEVER, moods.Studied.of({"lifetime": {"reviews": 0}}))
+        self.assertIs(moods.Studied.EVER, moods.Studied.of({"lifetime": {"reviews": 1}}))
+
+    def test_a_long_gone_player_is_dead_not_asleep(self):
+        # A heatmap with no study day: the player who studied before it has been away all of it.
+        heatmap = [{"frozen": False, "state": "none"} for _ in range(40)]
+        gone = {"_day_status": "pending", "streak": 0, "heatmap": heatmap, "lifetime": {"reviews": 5}}
+        new = dict(gone, lifetime={"reviews": 0})
+        self.assertEqual(moods.DEAD, moods.today_mood(gone, moods.Goal.OPEN))
+        self.assertEqual(moods.ASLEEP, moods.today_mood(new, moods.Goal.OPEN))
+
+    def test_the_heatmap_says_how_yesterday_ended(self):
+        today = {"frozen": False, "state": "none"}
+        self.assertEqual(moods.Yesterday.UNKNOWN, moods.yesterday(None))
+        self.assertEqual(moods.Yesterday.UNKNOWN, moods.yesterday([today]))
+        self.assertEqual(moods.Yesterday.COUNTED, moods.yesterday([{"frozen": False, "state": "met"}, today]))
+        self.assertEqual(moods.Yesterday.PROTECTED, moods.yesterday([{"frozen": True, "state": "frozen"}, today]))
+        self.assertEqual(moods.Yesterday.MISSED, moods.yesterday([{"frozen": False, "state": "short"}, today]))
+        self.assertEqual(moods.Yesterday.MISSED, moods.yesterday([{"frozen": False, "state": "none"}, today]))
+
+    def test_the_displayed_day_sleeps_at_night(self):
+        # The Today panel passes the night inputs; a comfortable streak sleeps before the usual time.
+        view = {"_day_status": "pending", "streak": 9, "today": {"reviews": 0},
+                "heatmap": [{"frozen": False, "state": "met"}, {"frozen": False, "state": "none"}]}
+        early = moods.Night("06:00", 4, (), moods.yesterday(view["heatmap"]))
+        late = moods.Night("09:00", 4, (), moods.yesterday(view["heatmap"]))
+        self.assertEqual(moods.ASLEEP, moods.today_mood(view, moods.Goal.OPEN, night=early))
+        self.assertEqual(moods.Flame.UNLIT, moods.today_flame(view, moods.Goal.OPEN, night=early))
+        self.assertEqual(moods.SAD, moods.today_mood(view, moods.Goal.OPEN, night=late))
+        self.assertEqual(moods.SAD, moods.today_mood(view, moods.Goal.OPEN))
+
+    def test_the_displayed_day_brings_the_freeze_and_away_inputs(self):
+        hour = 3_600_000
+        view = {"_day_status": "pending", "streak": 9, "today": {"reviews": 0}, "heatmap": [],
+                "freezes_enabled": True, "stored_freezes": 1, "day_ends_at": 10 * hour}
+        self.assertEqual(moods.MOOD_FREEZE, moods.today_mood(view, moods.Goal.OPEN, now_ms=9 * hour))
+        self.assertEqual(moods.SAD, moods.today_mood(view, moods.Goal.OPEN, now_ms=7 * hour))
+        self.assertEqual(moods.SAD, moods.today_mood(dict(view, freezes_enabled=False), moods.Goal.OPEN, now_ms=9 * hour))
+        away = {"_day_status": "pending", "streak": 0, "today": {"reviews": 0},
+                "heatmap": [{"frozen": False, "state": "met"}] + [{"frozen": False, "state": "none"}] * 8}
+        self.assertEqual(moods.ABANDONED, moods.today_mood(away, moods.Goal.OPEN))
+
     def test_every_shared_frozen_run(self):
         for case in self.fixture["frozen_run"]:
             with self.subTest(case=case["name"]):
@@ -110,7 +183,8 @@ class StreakMoods(unittest.TestCase):
     def test_every_shared_away_run(self):
         for case in self.fixture["away_run"]:
             with self.subTest(case=case["name"]):
-                self.assertEqual(case["expected"], moods.away_run(case["heatmap"]))
+                studied = moods.Studied.EVER if case.get("studied", False) else moods.Studied.NEVER
+                self.assertEqual(case["expected"], moods.away_run(case["heatmap"], studied))
 
     def test_every_shared_freeze_picture_case(self):
         end = 86_400_000

@@ -4,7 +4,7 @@ The shared keys are defined in tests/fixtures/synced_settings.json; tests keep `
 its desktop names. Each synced setting remembers when it last changed on this computer, and the
 newer side wins, key by key."""
 
-from . import countdowns
+from . import countdowns, optimize_reminder
 
 FEATURE = "settings_sync"
 
@@ -15,8 +15,12 @@ SWITCH = "sync_settings"
 # before sync existed.
 CHANGED_KEY = "synced_settings_changed_at"
 
-# Shared key -> (config key, default, allowed range for numbers). A list default is never
-# changed in place.
+# The account's answer to the donation prompt; the server's DonationPrompt rule.
+DONATION_PROMPT_KEY = "donation_prompt"
+DONATION_PROMPT_DEFAULT = {"kind": "unasked"}
+
+# Shared key -> (config key, default, allowed range for numbers). A list or dict default is
+# never changed in place.
 KEYS = {
     "notify_rank": ("notify_rank", True, None),
     "streak_warning_hours": ("streak_hours", 2, (0, 12)),
@@ -25,6 +29,8 @@ KEYS = {
     "deck_status": ("deck_status", True, None),
     "review_heatmap": ("review_heatmap", True, None),
     "countdowns": (countdowns.CONFIG_KEY, [], None),
+    "optimize_reminder": (optimize_reminder.CONFIG_KEY, optimize_reminder.DEFAULT, None),
+    "donation_prompt": (DONATION_PROMPT_KEY, DONATION_PROMPT_DEFAULT, None),
 }
 
 # Keys only a server with this feature can keep: an older one refuses an unknown value over
@@ -33,8 +39,9 @@ NEEDS = {"countdowns": countdowns.FEATURE}
 
 
 # Synced settings that belong to the account, not the computer: countdowns name the player's
-# own exams and decks. Each account's values are put away when another account signs in.
-PRIVATE = ("countdowns",)
+# own exams and decks. The reminder and donation prompt remember that player's choices.
+# Each account's values are put away when another account signs in.
+PRIVATE = ("countdowns", "optimize_reminder", "donation_prompt")
 
 # Server address -> username -> private key -> {"value", "changed_at"}.
 ACCOUNTS_KEY = "synced_private_accounts"
@@ -108,11 +115,28 @@ def enabled(config):
     return config.get(SWITCH, True) is not False
 
 
+def _valid_donation_prompt(value):
+    """The account's prompt preference as accepted by the server's DonationPrompt rule."""
+    if not isinstance(value, dict):
+        return False
+    kind = value.get("kind")
+    if kind in ("unasked", "never_ask"):
+        return set(value) == {"kind"}
+    if kind != "ask_later" or set(value) != {"kind", "until_ms"}:
+        return False
+    until = value["until_ms"]
+    return type(until) is int and 0 <= until <= optimize_reminder.MAX_MS
+
+
 def usable(key, value):
     """Whether `value` has the type and range this computer can use for `key`."""
     _, default, bounds = KEYS[key]
     if key == "countdowns":
         return countdowns.valid(value)
+    if key == "optimize_reminder":
+        return optimize_reminder.valid(value)
+    if key == "donation_prompt":
+        return _valid_donation_prompt(value)
     if type(value) is not type(default):
         return False
     return bounds is None or bounds[0] <= value <= bounds[1]

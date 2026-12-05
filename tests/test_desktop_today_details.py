@@ -2,7 +2,6 @@
 
 import time
 import unittest
-from types import SimpleNamespace
 from unittest.mock import Mock
 
 import test_desktop_today as fixture
@@ -56,21 +55,24 @@ class TodayDetails(unittest.TestCase):
         self.assertEqual(2, self.api.profile.call_count)
         self.assertNotIn("Could not refresh AnkiQuest", self.render().stats)
 
-    def test_the_toolbar_uses_the_day_verdict_outside_the_deck_list(self):
+    def test_ankiquest_leaves_the_toolbar_and_browse_window_alone(self):
+        self.assertEqual([], self.hooks.top_toolbar_did_init_links)
+        self.assertEqual([], self.hooks.top_toolbar_did_redraw)
+        self.assertEqual([], self.hooks.browser_will_show)
+
+    def test_the_deck_list_shows_today_and_offers_sign_in_when_signed_out(self):
         self.served_today()
         self.addon.state["profile"].update(streak=7, streak_state="studied")
-        toolbar = SimpleNamespace(create_link=Mock(return_value="<a>AnkiQuest</a>"), web=SimpleNamespace(eval=Mock()))
-        links = []
-        self.home._toolbar_links(links, toolbar)
-        self.assertEqual(["<a>AnkiQuest</a>"], links)
-        self.assertIn("7", toolbar.create_link.call_args.args[1])
-        self.assertIn("Secured", toolbar.create_link.call_args.args[1])
-        self.mw.toolbar = toolbar
-        self.mw.state = "overview"
-        self.addon.state["profile"]["day_ends_at"] = int(time.time() * 1000) - 1
-        self.addon.redraw()
-        self.assertIn("Streak unknown", toolbar.web.eval.call_args.args[0])
-        self.assertEqual("AnkiQuest · Streak unknown", self.home._toolbar_values()[0])
+        self.assertIn("7 day streak", self.render().stats)
+
+        self.api.configured = False
+        self.assertIn("pycmd('ankiquest:account')", self.render().stats)
+        self.addon.open_account = Mock()
+        handled = (False, None)
+        for callback in self.hooks.webview_did_receive_js_message:
+            handled = callback(handled, "ankiquest:account", self.mw.deckBrowser)
+        self.assertEqual((True, None), handled)
+        self.addon.open_account.assert_called_once_with()
 
     def test_an_own_only_board_explains_how_to_add_friends(self):
         self.assertIn("Add friends to study together", self.render().stats)
