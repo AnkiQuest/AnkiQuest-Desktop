@@ -113,9 +113,7 @@ def _summary_label():
     return label
 
 
-def goal_dialog(parent, chosen, forecast):
-    """Asks for a daily goal, starting from `chosen` (a goals.Plan). `forecast` is a goals.Forecast,
-    or None when the collection could not be read. Answers (mode, value), or None when cancelled."""
+def _goal_form(parent, chosen, forecast):
     dialog = QDialog(parent)
     dialog.setWindowTitle(tr("Daily goal"))
     layout = QVBoxLayout(dialog)
@@ -139,9 +137,21 @@ def goal_dialog(parent, chosen, forecast):
     react()
     layout.addLayout(_buttons(dialog))
     dialog.setMinimumWidth(420)
-    if not dialog.exec():
-        return None
-    return fields.chosen()
+    return dialog, fields
+
+
+def goal_dialog(parent, chosen, forecast):
+    """Returns the manually chosen goal, or None when cancelled."""
+    dialog, fields = _goal_form(parent, chosen, forecast)
+    return fields.chosen() if dialog.exec() else None
+
+
+def goal_offer(parent, chosen, forecast, answered):
+    """The first-run form stays open while Anki's startup jobs finish."""
+    dialog, fields = _goal_form(parent, chosen, forecast)
+    dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+    dialog.finished.connect(lambda result: answered(fields.chosen() if result == QDialog.DialogCode.Accepted else None))
+    return dialog
 
 
 def _buttons(dialog):

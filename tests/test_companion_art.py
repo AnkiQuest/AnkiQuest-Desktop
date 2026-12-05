@@ -1,5 +1,5 @@
 """Each companion shows its own exported pose in every slot, as the phone's AnkiquestCompanionArtTest
-pins: the picker and toolbar face, each mood's pose and each scene. Fallbacks are the ones
+pins: the picker and sharing face, each mood's pose and each scene. Fallbacks are the ones
 AnkiQuest-Art's poses.json names; only the face is a headshot, and no picture is recoloured."""
 
 import json
@@ -77,7 +77,7 @@ class CompanionArt(unittest.TestCase):
             with self.subTest(companion=companion):
                 self.assertEqual([core["face"], core["streak"], core["sad"]], moods.preview(companion))
 
-    def test_the_toolbar_and_share_face_is_the_companions_own(self):
+    def test_sharing_uses_the_companions_own_face(self):
         for companion, core in CORE.items():
             with self.subTest(companion=companion):
                 path = Path(share.face_path(companion))
