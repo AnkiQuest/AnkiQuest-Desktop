@@ -27,7 +27,8 @@ class Boards(unittest.TestCase):
         rows = example("leaderboard_global")
         rows[1]["rank"] = 12
         self.api.leaderboard.return_value = rows
-        self.mw.pm.profile[self.home.board_data._OLD_PERIOD] = "day"
+        data = self.home.board_data
+        data._remember(self.mw.pm.profile, self.api, data._Query("day"))
         found = self.home.board_view(self.api, {"_day_status": "met"})
         self.assertEqual([(1, 107), (12, 20)], [(place, row["xp"]) for place, row, _ in found["rows"]])
         self.api.leaderboard.assert_called_once_with(period="day", scope="friends")
@@ -86,7 +87,12 @@ class Boards(unittest.TestCase):
 
     def test_scope_and_period_belong_to_the_account_and_survive_sign_out(self):
         data = self.home.board_data
+
+        self.mw.pm.profile["ankiquestBoardPeriod"] = "day"
+        data._adopt_old(self.mw.pm.profile, self.api)
         first = data._chosen(self.mw.pm.profile, self.api)
+        self.assertEqual(data._Query("day"), first)
+        self.assertNotIn("ankiquestBoardPeriod", self.mw.pm.profile)
         data._remember(self.mw.pm.profile, self.api, replace(first, scope="global", period="month"))
         self.home.clear_account()
         self.assertEqual("global", data._chosen(self.mw.pm.profile, self.api).scope)
@@ -96,7 +102,51 @@ class Boards(unittest.TestCase):
         other.name = self.api.name
         self.assertEqual(data._Query(), data._chosen(self.mw.pm.profile, other))
         self.assertEqual("month", data._chosen(self.mw.pm.profile, self.api).period)
+        self.assertNotIn("ankiquestBoardPeriod", self.mw.pm.profile)
         self.assertNotIn(self.api.token, json.dumps(self.mw.pm.profile))
+
+    def test_an_existing_account_board_takes_precedence_over_the_old_period(self):
+        data = self.home.board_data
+        account = data._Query("month", "global")
+        data._remember(self.mw.pm.profile, self.api, account)
+        self.mw.pm.profile["ankiquestBoardPeriod"] = "day"
+        other = SimpleNamespace(base=self.api.base, name="ana")
+        data._adopt_old(self.mw.pm.profile, other)
+        self.assertEqual(data._Query(), data._chosen(self.mw.pm.profile, other))
+        self.assertEqual(account, data._chosen(self.mw.pm.profile, self.api))
+        self.assertNotIn("ankiquestBoardPeriod", self.mw.pm.profile)
+
+    def test_reading_the_board_choice_changes_nothing(self):
+        data = self.home.board_data
+        self.mw.pm.profile["ankiquestBoardPeriod"] = "day"
+        before = json.dumps(self.mw.pm.profile, sort_keys=True)
+        query = data._chosen(self.mw.pm.profile, self.api)
+        request = self.home._BoardRequest(self.home.account(self.api), self.mw.pm, query)
+        self.assertTrue(request.owns(self.api))
+        self.assertEqual(before, json.dumps(self.mw.pm.profile, sort_keys=True))
+
+    def test_the_board_view_moves_the_old_period_to_the_account(self):
+        self.mw.pm.profile["ankiquestBoardPeriod"] = "day"
+        self.home.board_view(self.api)
+        self.assertEqual("day", self.home.board_data._chosen(self.mw.pm.profile, self.api).period)
+        self.assertNotIn("ankiquestBoardPeriod", self.mw.pm.profile)
+
+    def test_a_dormant_profiles_board_period_goes_to_the_first_account_once(self):
+        data = self.home.board_data
+        self.mw.pm.profile["ankiquestBoardPeriod"] = "month"
+        self.home.board_view(self.api)
+        self.assertEqual(data._Query("month"), data._chosen(self.mw.pm.profile, self.api))
+
+        self.api.name = self.api.user = "ana"
+        self.home.board_view(self.api)
+        self.assertEqual(data._Query(), data._chosen(self.mw.pm.profile, self.api))
+
+        # An older add-on on the same profile writes the shared period again.
+        self.mw.pm.profile["ankiquestBoardPeriod"] = "day"
+        self.api.name = self.api.user = "hill"
+        self.home.board_view(self.api)
+        self.assertEqual(data._Query("month"), data._chosen(self.mw.pm.profile, self.api))
+        self.assertNotIn("ankiquestBoardPeriod", self.mw.pm.profile)
 
     def test_global_is_offered_and_current_group_names_are_escaped(self):
         data = self.home.board_data

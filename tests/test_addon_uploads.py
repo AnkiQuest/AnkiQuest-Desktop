@@ -213,6 +213,33 @@ class UploadBatches(HeldTasks):
         self.assertEqual(1, self.mw.pm.profile[self.addon.MARK_KEY])
         self.api.upload.assert_not_called()
 
+    def test_a_dormant_profiles_upload_cursor_goes_to_its_account_once(self):
+        # A profile last used before account tracking keeps one cursor, its undo list and
+        # the account it was recorded for. Only that account takes them, and only once.
+        historic, undone = 1000, self.now - 1
+        self.profile.update({self.addon.MARK_KEY: 1234, self.addon.RECENT_KEY: [undone],
+                             self.addon.BASELINE_KEY: [self.api.base, "hill"]})
+        self.add_reviews([historic, self.now + 1])
+
+        self.api.user = "ana"
+        self.addon.refresh(False)
+        self.finish()
+        self.assertEqual([historic, self.now + 1], [row["id"] for row in self.api.upload.call_args.args[0]])
+        self.assertEqual([], list(self.api.upload.call_args.args[3]))
+
+        self.api.user = "hill"
+        self.addon.refresh(False)
+        self.finish()
+        self.assertEqual([self.now + 1], [row["id"] for row in self.api.upload.call_args.args[0]])
+        self.assertEqual([undone], list(self.api.upload.call_args.args[3]))
+        for key in (self.addon.MARK_KEY, self.addon.RECENT_KEY, self.addon.BASELINE_KEY):
+            self.assertNotIn(key, self.profile)
+
+        self.addon.refresh(False)
+        self.finish()
+        self.assertEqual([], self.api.upload.call_args.args[0])
+        self.assertEqual(self.now + 1, self.addon._upload_prefs(self.api)["through"])
+
     def test_switching_back_keeps_history_and_undo_for_each_account(self):
         historic = self.now - 10 * DAY_MS
         undone = self.now - 1
