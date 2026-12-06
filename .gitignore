@@ -8,7 +8,7 @@ addon/version.json
 /addon/*_face.png
 /art/
 # AnkiQuest-Server master's fixtures and examples, copied by
-# `package-addon server-data` before the tests run.
+# `ankiquest-ci server-data` before the tests run.
 /tests/fixtures/
 /tests/api-examples/
 # Screenshots tests/draw_screenshots.py draws; CI keeps them as artifacts.
