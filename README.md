@@ -55,9 +55,10 @@ The screenshots and the banner are drawn, not captured by hand. `tests/draw_scre
   set -eu
   art_stage=$(mktemp -d)
   art_tag=$(node -p 'require("./ankiquest-art.json").tag')
+  art_repo=$(node -p 'require("./ankiquest-art.json").repository ?? "AnkiQuest/AnkiQuest-Art"')
   for art_asset in masters.zip manifest.json; do
     curl -fsSL -o "$art_stage/$art_asset" \
-      "https://github.com/AnkiQuest/AnkiQuest-Art/releases/download/$art_tag/$art_asset"
+      "https://github.com/$art_repo/releases/download/$art_tag/$art_asset"
     art_hash=$(node -p 'require("./ankiquest-art.json").assets[process.argv[1]]' "$art_asset")
     printf '%s  %s\n' "$art_hash" "$art_stage/$art_asset" | sha256sum --check
   done

@@ -5,6 +5,7 @@ Callers hand in the collection; language.py owns display formatting.
 
 import re
 from collections import namedtuple
+from datetime import datetime, timedelta
 from html import escape
 from .language import _clock, plural
 
@@ -12,6 +13,7 @@ REVIEW_NOW, LEARNING_LATER, DONE, NOTHING = "review_now", "learning_later", "don
 PERIODS = ("hour", "day", "week", "month", "year", "all")
 DEFAULT_PERIOD = "week"
 MAX_SESSION_MS = 24 * 3_600_000
+_GRADED = "ease > 0 and type < 4"
 
 NEXT_LEARNING_SQL = (
     "select case when odid != 0 then odid else did end, count(*), min(due) from cards "
@@ -236,3 +238,27 @@ def session_body(summary, translate=lambda value: value):
     return translate("%d reviews · %s\n%d cards still available in this deck.") % (
         summary["reviews"], duration(summary["minutes"], translate), summary["remaining"],
     )
+
+
+def _rollover_ms(when, hour):
+    """The start of this study day, using the offset on the date of the local rollover."""
+    boundary = when.replace(hour=hour, minute=0, second=0, microsecond=0, fold=0)
+    while boundary.timestamp() > when.timestamp():
+        boundary -= timedelta(days=1)
+    return int(boundary.timestamp() * 1000)
+
+
+def first_reviews(col, now, rollover_hour, days):
+    """First graded answers on the last studied days before today, in local time, oldest first."""
+    before = _rollover_ms(now, rollover_hour)
+    first_times = []
+    for _ in range(days):
+        # Revlog IDs are indexed timestamps. Jump directly to a studied day across long gaps.
+        latest = col.db.scalar(f"select max(id) from revlog where id < ? and {_GRADED}", before)
+        if latest is None:
+            break
+        last_answer = datetime.fromtimestamp(latest / 1000, now.tzinfo)
+        before = _rollover_ms(last_answer, rollover_hour)
+        first = col.db.scalar(f"select min(id) from revlog where id between ? and ? and {_GRADED}", before, latest)
+        first_times.append(datetime.fromtimestamp(first / 1000, now.tzinfo).strftime("%H:%M"))
+    return tuple(reversed(first_times))

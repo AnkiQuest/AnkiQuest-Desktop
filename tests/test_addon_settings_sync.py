@@ -56,6 +56,28 @@ class SharedDefinition(unittest.TestCase):
 
 
 class LocalChanges(unittest.TestCase):
+    def test_only_the_donation_prompt_preference_can_sync(self):
+        for value in (
+            {"kind": "enrolled", "disclosure": 1},
+            {"kind": "unasked", "consent": True},
+            {"kind": "ask_later", "until_ms": False},
+            {"kind": "ask_later", "until_ms": -1},
+            {"kind": "ask_later", "until_ms": 2**63},
+        ):
+            with self.subTest(value=value):
+                self.assertFalse(settings_sync.usable("donation_prompt", value))
+        for until in (0, 2**63 - 1):
+            self.assertTrue(settings_sync.usable("donation_prompt", {"kind": "ask_later", "until_ms": until}))
+
+    def test_switching_accounts_restores_each_accounts_donation_prompt(self):
+        first, second = ("server", "one"), ("server", "two")
+        hidden = {"kind": "never_ask"}
+        config = {"donation_prompt": hidden, settings_sync.CHANGED_KEY: {"donation_prompt": 17}}
+        other = settings_sync.switch_account(config, first, second)
+        self.assertEqual(({"kind": "unasked"}, 0), settings_sync.local(other, "donation_prompt"))
+        returned = settings_sync.switch_account(other, second, first)
+        self.assertEqual((hidden, 17), settings_sync.local(returned, "donation_prompt"))
+
     def test_changed_synced_values_get_the_save_time(self):
         config = {"notify_rank": True, "streak_hours": 2, settings_sync.CHANGED_KEY: {"deck_status": 5}}
         self.assertEqual(

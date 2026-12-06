@@ -1,5 +1,6 @@
-//! The add-on's companion pictures, from the AnkiQuest-Art release that
-//! `ankiquest-art.json` pins.
+//! The add-on's companion pictures, from the Art release that
+//! `ankiquest-art.json` pins. The pin names the repository that published
+//! the release; a pin from before it did means AnkiQuest-Art.
 //!
 //! `addon-art.zip` holds `art/<name>.png`, `<companion>_face.png` and
 //! Anki-tan's licence, `art/LICENSE-Anki-tan.md`. The add-on uses the licence
@@ -23,17 +24,18 @@ use crate::zip;
 /// The pin file, at the repository root.
 pub(super) const PIN: &str = "ankiquest-art.json";
 
-/// Where AnkiQuest-Art publishes its release assets.
+/// Where AnkiQuest-Art published its release assets, for a pin that names
+/// no repository.
 const RELEASES: &str = "https://github.com/AnkiQuest/AnkiQuest-Art/releases/download";
 
 /// The release asset with the add-on's pictures.
 const PICTURES: &str = "addon-art.zip";
 
-/// AnkiQuest-Art's releases and their pin, shared with the other assets
+/// Art's releases and their pin, shared with the other assets
 /// (see `release`).
 const SOURCE: Source = Source {
     pin: PIN,
-    repository: "AnkiQuest-Art",
+    repository: "Art",
     releases: RELEASES,
     local_dir: "ANKIQUEST_ART_DIR",
     cache_dir: "ANKIQUEST_ART_CACHE",
