@@ -205,7 +205,7 @@ class Client(unittest.TestCase):
             client.request_json = original
         self.assertEqual("de", sent.get("Accept-Language"))
 
-    def test_the_cow_can_be_saved_and_read(self):
+    def test_bluma_can_be_saved_and_read(self):
         self.assertIn("bluma", client.COMPANIONS)
         self.assertIn("anki_tan", client.COMPANIONS)
         api = client.Client("https://example.test", "hill", "secret")
@@ -238,7 +238,7 @@ class UnlockMoment(unittest.TestCase):
 
 
 class CowArt(unittest.TestCase):
-    def test_the_cow_is_drawn_with_blumas_own_art(self):
+    def test_bluma_is_drawn_with_her_own_art(self):
         self.assertEqual("bluma", moods.art_owner("bluma"))
         self.assertEqual("aki", moods.art_owner("aki"))
         self.assertEqual("bluma_sad", moods.companion_pose("bluma", "aki_at_risk"))
@@ -260,7 +260,7 @@ class CowArt(unittest.TestCase):
             for pose in moods.preview(companion):
                 self.assertTrue((ADDON / "art" / (pose + ".png")).is_file(), pose)
 
-    def test_the_cow_has_one_name(self):
+    def test_bluma_has_one_name(self):
         self.assertEqual("Bluma", moods.NAMES["bluma"])
         mentions = [path.name for path in ADDON.glob("*.py") if "Bluma" in path.read_text("utf-8")]
         self.assertEqual(["moods.py"], mentions)
