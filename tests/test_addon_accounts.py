@@ -4,6 +4,7 @@ import ast
 import json
 import threading
 import unittest
+from enum import Enum
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest.mock import patch
 
@@ -32,6 +33,10 @@ class Server(BaseHTTPRequestHandler):
             self.answer(409, {"error": "That username is taken."})
         elif self.path == "/api/accounts":
             self.answer(201, {"user": body["user"], "display": body.get("display", body["user"]), "token": "first-token"})
+        elif self.path.startswith("/api/social/") and Server.social is Server.Social.DROP:
+            self.close_connection = True
+        elif self.path.startswith("/api/social/"):
+            self.answer(200, {"public": bool(body.get("public"))})
         else:
             self.answer(404, None)
 
@@ -47,6 +52,15 @@ class Server(BaseHTTPRequestHandler):
             self.answer(401, {"error": "That code is not right.", "second_factor": True})
 
     old_server = False
+
+    class Social(Enum):
+        """How the social endpoint answers the visibility action."""
+
+        ANSWER = "answer"
+        # The connection drops before an answer: an interrupted update.
+        DROP = "drop"
+
+    social = Social.ANSWER
 
     def do_GET(self):
         if self.path == "/api/capabilities" and not Server.old_server:
