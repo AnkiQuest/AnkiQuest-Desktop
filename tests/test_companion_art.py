@@ -15,7 +15,7 @@ share = load_in_package("aq_companion_art", "share")
 POSES = ADDON / "poses.json"
 
 # Each companion's id and the prefix of its exported pictures.
-PREFIXES = {"aki": "aki_", "ankilope": "ankilope_", "cow": "bluma_", "anki_tan": "anki_tan_"}
+PREFIXES = {"aki": "aki_", "ankilope": "ankilope_", "bluma": "bluma_", "anki_tan": "anki_tan_"}
 
 # Each companion's picture for every core pose, as the pinned release exports them.
 CORE = {
@@ -28,7 +28,7 @@ CORE = {
         "streak": "ankilope_streak", "sad": "ankilope_sad", "hopeful": "ankilope_hopeful",
         "frozen": "ankilope_frozen", "neglected": "ankilope_neglected",
     },
-    "cow": {
+    "bluma": {
         "face": "bluma_face", "asleep": "bluma_asleep", "happy": "bluma_happy", "streak": "bluma_streak",
         "sad": "bluma_sad", "hopeful": "bluma_hopeful", "frozen": "bluma_frozen", "neglected": "bluma_neglected",
     },
@@ -105,7 +105,7 @@ class CompanionArt(unittest.TestCase):
 
     def test_extensions_fall_back_as_poses_json_says(self):
         expected = {
-            "cow": {"welcome": "bluma_happy", "review": "bluma_happy", "winner": "bluma_happy",
+            "bluma": {"welcome": "bluma_happy", "review": "bluma_happy", "winner": "bluma_happy",
                     "streak_legend": "bluma_streak", "frozen_3": "bluma_frozen", "hurt": "bluma_sad"},
             "anki_tan": {"welcome": "anki_tan_hopeful", "review": "anki_tan_happy", "winner": "anki_tan_happy",
                          "streak_milestone": "anki_tan_streak", "frozen_2": "anki_tan_frozen",

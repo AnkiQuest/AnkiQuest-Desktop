@@ -240,7 +240,7 @@ class StreakMoods(unittest.TestCase):
         self.assertTrue(re.fullmatch(pattern, "art/bluma_face.png"))
         self.assertFalse(re.fullmatch(pattern, "aki_face.png"), "faces load from art/")
         self.assertFalse(re.fullmatch(pattern, "art/../config.json"))
-        for companion in ("aki", "ankilope", "cow", "anki_tan"):
+        for companion in ("aki", "ankilope", "bluma", "anki_tan"):
             shown = {moods.mood_pose(companion, chosen, streak) for chosen in moods.STREAK_MOODS for streak in (0, 1, 7, 30, 100)}
             shown.add(moods.companion_pose(companion, "aki_streak_milestone"))
             shown.update(moods.art(companion, mood) for mood in moods.MOODS)
@@ -262,7 +262,7 @@ class StreakMoods(unittest.TestCase):
         for art in (moods.AKI_POSES, moods.ANKILOPE, moods.BLUMA_POSES, moods.ANKI_TAN_POSES):
             asked.update(art.values())
         scenes = ["aki_" + scene for scene in moods.PICTURE_FALLBACKS]
-        for companion in ("aki", "ankilope", "cow", "anki_tan"):
+        for companion in ("aki", "ankilope", "bluma", "anki_tan"):
             owner = moods.companion_poses(companion)
             asked.update(moods.pose_art(owner, pose) for pose in poses)
             asked.update(moods.companion_pose(companion, aki) for aki in moods._AKI_PICTURES)

@@ -53,17 +53,17 @@ class CompanionMomentWait(unittest.TestCase):
         self.poll(self.row(2))
         self.assertEqual(2, self.mw.pm.profile[self.addon.INBOX_KEY])
 
-        self.poll(self.row(2), self.row(1, "companion:cow"))
-        self.assertEqual(["companion:cow"], self.pending())
+        self.poll(self.row(2), self.row(1, "companion:bluma"))
+        self.assertEqual(["companion:bluma"], self.pending())
 
         # Shown once: the next poll does not offer it again, read on the server or not yet.
         self.acknowledge()
-        self.poll(self.row(2), self.row(1, "companion:cow"))
+        self.poll(self.row(2), self.row(1, "companion:bluma"))
         self.assertEqual([], self.pending())
 
     def test_an_unlock_read_on_another_device_is_not_replayed(self):
         self.poll(self.row(2))
-        self.poll(self.row(2), self.row(1, "companion:cow", read=True))
+        self.poll(self.row(2), self.row(1, "companion:bluma", read=True))
         self.assertEqual([], self.pending())
 
 
