@@ -7,9 +7,11 @@ import sys
 import time
 import unittest
 from concurrent.futures import Future
+from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
+from zoneinfo import ZoneInfo
 
 from addon_loader import ADDON, fake_anki, load_in_package, load_module
 
@@ -44,6 +46,7 @@ def collection(db, tree, today_number=100, cutoff=1_000_000):
             all=lambda sql, *args: db.execute(sql, args).fetchall(),
             first=lambda sql, *args: db.execute(sql, args).fetchone(),
             scalar=lambda sql, *args: db.execute(sql, args).fetchone()[0],
+            list=lambda sql, *args: [row[0] for row in db.execute(sql, args).fetchall()],
         ),
     )
 
@@ -465,6 +468,57 @@ class SessionTests(unittest.TestCase):
         self.assertEqual("1 minute", today.duration(1))
 
 
+class FirstReviewTests(unittest.TestCase):
+    def first_times(self, now, rows, limit=14):
+        db = database()
+        self.addCleanup(db.close)
+        db.executemany("insert into revlog values (?, 1, ?, ?, 1)", [
+            (int(when.timestamp() * 1000), ease, kind) for when, ease, kind in rows
+        ])
+        return today.first_reviews(collection(db, node(0)), now, 4, limit)
+
+    def test_sparse_study_history_uses_the_most_recent_studied_days(self):
+        now = datetime(2026, 3, 15, 12, tzinfo=timezone.utc)
+        first = [(now - timedelta(days=ago)).replace(hour=10) for ago in (66, 30, 1)]
+        rows = [(when, 3, 1) for when in first]
+        rows += [(first[0] - timedelta(hours=1), 0, 1), (first[1] - timedelta(hours=1), 3, 4),
+                 (first[2] + timedelta(hours=1), 3, 1), (now, 3, 1)]
+        times = self.first_times(now, rows)
+        self.assertEqual(("10:00", "10:00", "10:00"), times)
+        self.assertEqual(moods.after_rollover("10:00", 4), moods.usual_first_study(times, 4))
+
+    def test_berlin_rollover_uses_the_offset_on_the_review_date(self):
+        zone = ZoneInfo("Europe/Berlin")
+        now = datetime(2026, 11, 2, 9, tzinfo=zone)
+        rows = [(datetime(2026, 10, 20, hour, 30, tzinfo=zone), 3, 1) for hour in (3, 4)]
+        self.assertEqual(("03:30", "04:30"), self.first_times(now, rows))
+
+    def test_only_the_fourteen_latest_studied_days_count(self):
+        now = datetime(2026, 3, 15, 12, tzinfo=timezone.utc)
+        rows = [((now - timedelta(days=age * 7)).replace(hour=10, minute=age), 3, 1)
+                for age in range(1, 16)]
+        expected = tuple(f"10:{age:02d}" for age in range(14, 0, -1))
+        self.assertEqual(expected, self.first_times(now, rows))
+
+    def test_the_first_review_of_each_earlier_study_day(self):
+        # Study days start at the rollover (4 h, UTC here): a review at 03:00 belongs to the day
+        # before. Today's own reviews and answers without an ease are left out, and only the
+        # last `days` days count.
+        day, hour = 86_400_000, 3_600_000
+        base = 400 * day
+        db = database()
+        db.executemany("insert into revlog values (?, ?, ?, ?, ?)", [
+            (base + 9 * hour, 1, 3, 1, 1), (base + 10 * hour, 1, 3, 1, 1),
+            (base + day + 2 * hour, 1, 0, 1, 1), (base + day + 7 * hour, 1, 3, 1, 1),
+            (base + 2 * day + 3 * hour, 1, 3, 1, 1),
+            (base + 3 * day + 6 * hour, 1, 3, 1, 1),
+        ])
+        col = collection(db, node(0))
+        now = datetime.fromtimestamp((base + 3 * day + 12 * hour) / 1000, timezone.utc)
+        self.assertEqual(("09:00", "07:00"), today.first_reviews(col, now, 4, 14))
+        self.assertEqual(("07:00",), today.first_reviews(col, now, 4, 1))
+
+
 class PanelTests(unittest.TestCase):
     def view(self, **changes):
         view = {
@@ -799,9 +853,9 @@ class HomeTests(unittest.TestCase):
         self.mw.col.decks.select.assert_called_once_with(5)
         self.mw.onOverview.assert_called_once_with()
         handle(False, "ankiquest:period:month", self.mw.deckBrowser)
-        self.assertEqual("month", self.mw.pm.profile[self.home.board_data._OLD_PERIOD])
+        self.assertEqual("month", self.home.board_data._chosen(self.mw.pm.profile, self.api).period)
         self.assertFalse(handle(False, "ankiquest:period:day", object()))
-        self.assertEqual("month", self.mw.pm.profile[self.home.board_data._OLD_PERIOD])
+        self.assertEqual("month", self.home.board_data._chosen(self.mw.pm.profile, self.api).period)
 
     def session(self, reviews):
         self.mw.state = "review"
@@ -1021,8 +1075,41 @@ class HomeTests(unittest.TestCase):
         self.assertFalse(set(self.settings) & set(self.home.goals.LEGACY_KEYS))
         self.goal_choice.assert_not_called()
         self.assertEqual("cards", self.mw.pm.profile[self.home.PLAN_KEY]["mode"])
-        self.home.sync_goal(prompt=True)
+        self.home.sync_goal()
         self.assertEqual(1, sum(1 for call in calls if call[2] == "PUT"))
+
+    def test_a_chosen_server_goal_survives_an_upgrade_with_an_older_goal(self):
+        self.settings.update(goal_mode="cards", goal_cards=80)
+        calls = self.serve({"mode": "minutes", "value": 15, "since": 20000, "chosen": True})
+        self.home.sync_goal(prompt=True)
+        self.assertFalse(any(call[2] == "PUT" for call in calls))
+        self.home.goal_ui.goal_dialog.assert_not_called()
+        self.assertEqual("minutes", self.mw.pm.profile[self.home.PLAN_KEY]["mode"])
+        self.assertFalse(set(self.settings) & set(self.home.goals.LEGACY_KEYS))
+
+    def test_a_failed_goal_upload_keeps_the_old_choice_for_the_next_sync(self):
+        self.settings.update(goal_mode="cards", goal_cards=80)
+        calls = self.serve({"mode": "backlog", "value": 30, "since": 20000, "chosen": False})
+        with patch.object(self.home.goals, "put", side_effect=OSError("offline")):
+            self.home.sync_goal(prompt=True)
+        self.assertEqual(80, self.settings["goal_cards"])
+        self.home.goal_ui.goal_dialog.assert_not_called()
+        self.home.sync_goal(prompt=True)
+        self.assertEqual(("/api/goal/hill", {"mode": "cards", "value": 80}, "PUT"), calls[-1])
+        self.assertFalse(set(self.settings) & set(self.home.goals.LEGACY_KEYS))
+
+    def test_a_dormant_profiles_goal_goes_to_the_first_account_only(self):
+        # An older add-on kept one goal for the whole install. The first account to sync takes
+        # it; later syncs and other accounts don't.
+        self.settings.update(goal_mode="cards", goal_cards=80)
+        calls = self.serve({"mode": "backlog", "value": 30, "since": 20000, "chosen": False})
+        self.home.sync_goal()
+        self.home.sync_goal()
+        self.api.user = self.api.name = "ana"
+        self.home.sync_goal()
+        puts = [call for call in calls if call[2] == "PUT"]
+        self.assertEqual([("/api/goal/hill", {"mode": "cards", "value": 80})], [call[:2] for call in puts])
+        self.assertFalse(set(self.settings) & set(self.home.goals.LEGACY_KEYS))
 
     def test_the_goal_dialog_opens_by_itself_once_per_account_while_no_goal_is_chosen(self):
         calls = self.serve({"mode": "backlog", "value": 30, "since": 20000, "chosen": False})
@@ -1035,6 +1122,18 @@ class HomeTests(unittest.TestCase):
         self.goal_choice.assert_called_once()
         self.home.sync_goal(prompt=False)
         self.goal_choice.assert_called_once()
+
+    def test_signing_out_during_an_upgrade_cancels_the_pending_goal_write(self):
+        self.settings.update(goal_mode="cards", goal_cards=80)
+        calls = self.serve({"mode": "backlog", "value": 30, "since": 20000, "chosen": False})
+        tasks = []
+        self.mw.taskman.run_in_background = lambda work, done: tasks.append((work, done))
+        self.home.sync_goal(prompt=True)
+        self.home.clear_account()
+        self.run_task(*tasks.pop())
+        self.assertFalse(any(call[2] == "PUT" for call in calls))
+        self.assertEqual(80, self.settings["goal_cards"])
+        self.home.goal_ui.goal_dialog.assert_not_called()
 
     def test_goal_setup_joins_a_pending_silent_read(self):
         calls = self.serve({"mode": "backlog", "value": 30, "since": 20000, "chosen": False})

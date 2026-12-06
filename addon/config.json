@@ -13,5 +13,6 @@
     "reduce_motion": false,
     "sync_settings": true,
     "countdowns": [],
-    "optimize_reminder": {"kind": "on"}
+    "optimize_reminder": {"kind": "on"},
+    "donation_prompt": {"kind": "unasked"}
 }

@@ -2,7 +2,9 @@
 //! `ankiquest-art.json` pins, and the downloads `rules` makes from
 //! AnkiQuest-Server's newest rules release.
 //!
-//! A pin file names the release's tag and the SHA-256 of each asset. An
+//! A pin file names the release's tag and the SHA-256 of each asset, and
+//! may name the `AnkiQuest/<name>` repository that published it; without
+//! one, the source's own releases are meant. An
 //! asset is downloaded once into a cache named by its SHA-256 and checked
 //! against its hash before every use, so a build works offline after the
 //! first. A folder named by the source's local variable holds the assets to
@@ -21,6 +23,9 @@ use sha2::{Digest, Sha256};
 /// Length of a SHA-256 digest in hexadecimal.
 const SHA256_HEX_LEN: usize = 64;
 
+/// The only owner a pin may name a repository of.
+const OWNER: &str = "AnkiQuest";
+
 /// Where a kind of asset comes from and where it is kept.
 pub(super) struct Source {
     /// The pin file at the repository root, or what else holds the hashes
@@ -28,7 +33,8 @@ pub(super) struct Source {
     pub(super) pin: &'static str,
     /// The repository that publishes the releases, for messages.
     pub(super) repository: &'static str,
-    /// Where the repository publishes its release assets.
+    /// Where the repository publishes its release assets, unless the pin
+    /// names another repository.
     pub(super) releases: &'static str,
     /// The variable naming a folder of assets to use instead.
     pub(super) local_dir: &'static str,
@@ -41,14 +47,17 @@ pub(super) struct Source {
 /// Where the assets come from.
 #[derive(Debug, PartialEq)]
 enum Origin {
-    /// The published release with this tag.
-    Release(String),
+    /// The published release `tag`, whose assets are under `releases`.
+    Release { releases: String, tag: String },
     /// A folder of assets, for a release not published yet.
     Local(PathBuf),
 }
 
 /// What the pin file says about the release.
+#[derive(Debug)]
 struct Pin {
+    /// The repository that published it, if the pin names one.
+    repository: Option<String>,
     tag: Option<String>,
     assets: Value,
 }
@@ -68,7 +77,15 @@ impl Pin {
         let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let value: Value =
             serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+        let repository = value.get("repository").and_then(Value::as_str);
+        if let Some(repository) = repository.filter(|r| !release_repository(r)) {
+            return Err(format!(
+                "{} names an invalid repository {repository}",
+                path.display()
+            ));
+        }
         Ok(Self {
+            repository: repository.map(str::to_owned),
             tag: value.get("tag").and_then(Value::as_str).map(str::to_owned),
             assets: value.get("assets").cloned().unwrap_or(Value::Null),
         })
@@ -89,14 +106,36 @@ impl Pin {
     }
 }
 
+/// Whether `repository` is `AnkiQuest/<name>`, a name GitHub allows, so the
+/// pin can't point a download anywhere else.
+fn release_repository(repository: &str) -> bool {
+    let Some((owner, name)) = repository.split_once('/') else {
+        return false;
+    };
+    owner == OWNER
+        && !name.is_empty()
+        && !name.starts_with('.')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
 /// Where the assets come from: a local folder if one is named, else the
-/// pinned release, which must have a tag.
+/// pinned release, which must have a tag, from the repository the pin names
+/// or else the source's own.
 fn origin(source: &Source, pin: &Pin, local: Option<PathBuf>) -> Result<Origin, String> {
     if let Some(folder) = local {
         return Ok(Origin::Local(folder));
     }
+    let releases = match &pin.repository {
+        Some(repository) => format!("https://github.com/{repository}/releases/download"),
+        None => source.releases.to_owned(),
+    };
     match &pin.tag {
-        Some(tag) => Ok(Origin::Release(tag.clone())),
+        Some(tag) => Ok(Origin::Release {
+            releases,
+            tag: tag.clone(),
+        }),
         None => Err(format!(
             "{} names no {} release yet; set {} to a folder with its assets",
             source.pin, source.repository, source.local_dir
@@ -109,9 +148,10 @@ fn asset(source: &Source, pin: &Pin, origin: &Origin, name: &str) -> Result<Vec<
     let expected = pin.sha256(source, name)?;
     let path = match origin {
         Origin::Local(folder) => folder.join(name),
-        Origin::Release(tag) => {
+        Origin::Release { releases, tag } => {
             let cache = cache(source)?;
-            download(source, tag, name, &expected, &cache, &mut |_| Ok(()))?;
+            let url = format!("{releases}/{tag}/{name}");
+            download(source, &url, name, &expected, &cache, &mut |_| Ok(()))?;
             cache.join(&expected)
         }
     };
@@ -134,7 +174,8 @@ pub(super) fn checked(
     attest: &mut Attest,
 ) -> Result<Vec<u8>, String> {
     let cache = cache(source)?;
-    download(source, tag, name, sha256, &cache, attest)?;
+    let url = format!("{}/{tag}/{name}", source.releases);
+    download(source, &url, name, sha256, &cache, attest)?;
     let path = cache.join(sha256);
     let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     verify(source, name, &bytes, sha256)?;
@@ -183,12 +224,12 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Downloads asset `name` of release `tag` into `cache` as `<sha256>`,
-/// unless a file with the right hash is already there. The download takes
-/// that name only once it has the hash and `attest` accepts it.
+/// Downloads asset `name` from `url` into `cache` as `<sha256>`, unless a
+/// file with the right hash is already there. The download takes that name
+/// only once it has the hash and `attest` accepts it.
 fn download(
     source: &Source,
-    tag: &str,
+    url: &str,
     name: &str,
     sha256: &str,
     cache: &Path,
@@ -203,7 +244,6 @@ fn download(
 
     // A partial download never takes the final name.
     let partial = cache.join(format!("{sha256}.part"));
-    let url = format!("{}/{tag}/{name}", source.releases);
     let status = Command::new("curl")
         .args([
             "--fail",
@@ -213,7 +253,7 @@ fn download(
             "--output",
         ])
         .arg(&partial)
-        .arg(&url)
+        .arg(url)
         .status()
         .map_err(|e| format!("curl: {e}"))?;
     if !status.success() {
@@ -269,6 +309,7 @@ mod tests {
             .map(|(name, bytes)| ((*name).to_owned(), json!(hex(&Sha256::digest(bytes)))))
             .collect();
         Pin {
+            repository: None,
             tag: tag.map(str::to_owned),
             assets: Value::Object(hashes),
         }
@@ -284,9 +325,53 @@ mod tests {
             origin(&TEST, &pin(None, &[]), Some(local)).unwrap()
         );
         assert_eq!(
-            Origin::Release("art-1".to_owned()),
+            Origin::Release {
+                releases: TEST.releases.to_owned(),
+                tag: "art-1".to_owned()
+            },
             origin(&TEST, &pin(Some("art-1"), &[]), None).unwrap()
         );
+    }
+
+    #[test]
+    fn the_pin_names_the_release_repository() {
+        let folder = TempDir::new().unwrap();
+        let path = folder.path().join(TEST.pin);
+        let read = |text: &str| {
+            fs::write(&path, text).unwrap();
+            Pin::read(&path)
+        };
+
+        // A pin naming no repository means the source's own releases.
+        let old = read(r#"{"tag": "art-1"}"#).unwrap();
+        assert_eq!(None, old.repository);
+        let Origin::Release { releases, .. } = origin(&TEST, &old, None).unwrap() else {
+            panic!("a tag names a release");
+        };
+        assert_eq!(TEST.releases, releases);
+
+        let moved = read(r#"{"repository": "AnkiQuest/ankiquest.github.io", "tag": "art-24"}"#);
+        let Origin::Release { releases, .. } = origin(&TEST, &moved.unwrap(), None).unwrap() else {
+            panic!("a tag names a release");
+        };
+        assert_eq!(
+            "https://github.com/AnkiQuest/ankiquest.github.io/releases/download",
+            releases
+        );
+
+        for repository in [
+            "Other/repo",
+            "AnkiQuest/",
+            "AnkiQuest/../x",
+            "AnkiQuest/a?b",
+            "AnkiQuest",
+        ] {
+            let error = read(&format!(r#"{{"repository": "{repository}"}}"#)).unwrap_err();
+            assert!(
+                error.contains("invalid repository"),
+                "{repository}: {error}"
+            );
+        }
     }
 
     #[test]
@@ -332,17 +417,29 @@ mod tests {
         let cache = TempDir::new().unwrap();
         let sha = hex(&Sha256::digest(b"new"));
 
-        let error = download(&source, "rules-1", ASSET, &sha, cache.path(), &mut |_| {
-            Err("not attested".to_owned())
-        })
+        let error = download(
+            &source,
+            &format!("{}/rules-1/{ASSET}", source.releases),
+            ASSET,
+            &sha,
+            cache.path(),
+            &mut |_| Err("not attested".to_owned()),
+        )
         .unwrap_err();
         assert_eq!("not attested", error);
         assert_eq!(0, fs::read_dir(cache.path()).unwrap().count());
 
-        download(&source, "rules-1", ASSET, &sha, cache.path(), &mut |file| {
-            assert_eq!(b"new".to_vec(), fs::read(file).unwrap());
-            Ok(())
-        })
+        download(
+            &source,
+            &format!("{}/rules-1/{ASSET}", source.releases),
+            ASSET,
+            &sha,
+            cache.path(),
+            &mut |file| {
+                assert_eq!(b"new".to_vec(), fs::read(file).unwrap());
+                Ok(())
+            },
+        )
         .unwrap();
         assert_eq!(b"new".to_vec(), fs::read(cache.path().join(&sha)).unwrap());
     }
@@ -353,10 +450,17 @@ mod tests {
         let sha = hex(&Sha256::digest(b"cached"));
         fs::write(cache.path().join(&sha), b"cached").unwrap();
         let mut attested = 0;
-        download(&TEST, "art-0", ASSET, &sha, cache.path(), &mut |_| {
-            attested += 1;
-            Ok(())
-        })
+        download(
+            &TEST,
+            "https://example.invalid/art-0/asset.bin",
+            ASSET,
+            &sha,
+            cache.path(),
+            &mut |_| {
+                attested += 1;
+                Ok(())
+            },
+        )
         .unwrap();
         assert_eq!(0, attested, "a cached asset was checked when it was cached");
     }

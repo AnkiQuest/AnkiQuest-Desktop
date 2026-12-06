@@ -208,6 +208,22 @@ def _served_goal(profile):
     return moods.Goal.REACHED if served is True else moods.Goal.OPEN
 
 
+def night_inputs(view):
+    """The night rule's inputs for a displayed profile (moods.Night); None when the collection
+    cannot be read, which leaves the night rule out."""
+    yesterday = moods.yesterday((view or {}).get("heatmap"))
+    if yesterday is not moods.Yesterday.COUNTED or moods.day_state(view) != moods.PENDING:
+        return None
+    try:
+        rollover = _day_start_hour()
+        now = datetime.fromtimestamp(now_ms() / 1000)
+        first = today.first_reviews(mw.col, now, rollover, moods.RECENT_DAYS)
+    except Exception as e:
+        print("ankiquest night:", e)
+        return None
+    return moods.Night(now.strftime("%H:%M"), rollover, first, yesterday)
+
+
 def _debug():
     """The debug override and thresholds of this add-on's config (mood_debug): a local choice
     the server never sees."""
@@ -222,7 +238,8 @@ def today_mood():
     profile = addon().state["profile"]
     view = _profile_for_display(profile)
     kind, value, limits = _debug()
-    shown = mood_debug.mood(moods.today_mood(view, _served_goal(profile), limits, now_ms=now_ms()), kind, value)
+    mood = moods.today_mood(view, _served_goal(profile), limits, now_ms=now_ms(), night=night_inputs(view))
+    shown = mood_debug.mood(mood, kind, value)
     return shown, int((view or {}).get("streak") or 0)
 
 
@@ -241,10 +258,10 @@ def streak_flame(view):
     """The flame beside the streak length of a displayed profile, with the server's goal, for
     when the collection cannot be read; the Today panel's comes with today_view."""
     kind, value, limits = _debug()
-    shown = mood_debug.mood(
-        moods.today_mood(view, _served_goal(addon().state["profile"]), limits, now_ms=now_ms()), kind, value,
-    )
-    return moods.flame(shown)
+    goal = _served_goal(addon().state["profile"])
+    mood = moods.today_mood(view, goal, limits, now_ms=now_ms(), night=night_inputs(view))
+    shown = mood_debug.mood(mood, kind, value)
+    return moods.flame(shown, int((view or {}).get("streak") or 0))
 
 
 def days_for(deck_browser=None):
@@ -381,6 +398,7 @@ def sync_goal(prompt=False):
         return
     request = _GoalRequest(account(api), mw.pm, mode)
     local["goal_request"] = request
+    # An older add-on's goal goes to the first account that syncs, then its keys go.
     legacy = goals.legacy_goal(addon().config())
 
     def active():
@@ -547,6 +565,7 @@ def countdown_view():
 
 
 def board_view(api, profile=None):
+    board_data._adopt_old(mw.pm.profile, api)
     query = board_data._chosen(mw.pm.profile, api)
     if local["board_account"] != account(api) or local["board"] is not None and local["board"].query != query:
         local["board"] = None
@@ -643,7 +662,8 @@ def today_view(deck_browser, chosen_companion):
     # The hidden debug menu (mood_debug) can force it; the marker says so on the panel.
     kind, value, limits = _debug()
     now = now_ms()
-    streak_mood = mood_debug.mood(moods.today_mood(profile, goal, limits, now_ms=now), kind, value)
+    mood = moods.today_mood(profile, goal, limits, now_ms=now, night=night_inputs(profile))
+    streak_mood = mood_debug.mood(mood, kind, value)
     pose = mood_debug.pose(chosen_companion, streak_mood, streak, kind, value)
     if kind is mood_debug.Override.AUTO:
         pose = _opening_picture(api, profile, chosen_companion, now) or pose
@@ -654,7 +674,7 @@ def today_view(deck_browser, chosen_companion):
         "profile": profile,
         "art": _pose_url(pose),
         # The flame follows the shown mood, so a forced mood carries its flame with it.
-        "flame": moods.flame(streak_mood),
+        "flame": moods.flame(streak_mood, streak),
         "mood": (tr(line) % values if line and chosen_companion != "none" else None),
         "winner": art_url(chosen_companion, moods.WINNER),
         "focus": focus_view(focus),
@@ -766,6 +786,7 @@ def refresh_board(mode=_BoardFetch.AUTOMATIC):
         if mode is _BoardFetch.AUTOMATIC and time.monotonic() * 1000 < retry.at:
             return
         delay = min(retry.delay * 2, BOARD_RETRY_CAP_MS)
+    board_data._adopt_old(mw.pm.profile, api)
     request = _BoardRequest(account(api), mw.pm, board_data._chosen(mw.pm.profile, api))
     local["board_request"] = request
 

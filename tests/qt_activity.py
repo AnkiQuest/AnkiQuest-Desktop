@@ -3,15 +3,18 @@ from concurrent.futures import Future
 from copy import deepcopy
 import gc
 from http import HTTPStatus
+import json
+from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
 
-from aqt.qt import QCoreApplication, QEvent, QLabel, QLineEdit, QPushButton
+from aqt.qt import QCoreApplication, QEvent, QLabel, QLineEdit, QPushButton, Qt
 from addon_loader import load_in_package
 from qt_support import app, finish, main_window
 
 ui = load_in_package("activity_qt", "inbox_ui")
 client = load_in_package("activity_qt", "client")
+EXAMPLES = Path(__file__).resolve().parents[1] / "tests/api-examples"
 
 
 class Activity(unittest.TestCase):
@@ -72,6 +75,52 @@ class Activity(unittest.TestCase):
         self.assertEqual([4, 3], [row["id"] for row in window._page.items])
         self.assertFalse(window._more.isVisible())
         self.assertIn("before=4", self.api._request.call_args.args[0])
+
+    def test_a_received_share_displays_its_optional_note_as_plain_text(self):
+        share = {"kind": "share", "sender": "ana", "title": "Ana shared a win", "body": "I conquered a card!"}
+        note = "  A month of practice!\n<b>At last</b>  "
+        self.page["items"] = [
+            dict(share, id=5, note=note),
+            dict(share, id=4),
+            dict(share, id=3, note=" \t\n "),
+            dict(share, id=2, note=None),
+            dict(share, id=1, note=""),
+        ]
+        self.dialog.reload()
+        self.finish()
+
+        self.api._request.assert_called_once_with("/api/activity/hill?limit=50")
+        rows = self.dialog._inbox._rows
+        with_note = rows.itemAt(0).widget().findChildren(QLabel)
+        notes = [label for label in with_note if label.text() == note]
+        self.assertEqual(1, len(notes), "the recipient should see the sender’s note once")
+        shown = notes[0]
+        self.assertEqual(Qt.TextFormat.PlainText, shown.textFormat())
+        self.assertTrue(shown.wordWrap())
+        self.assertIn(share["body"], [label.text() for label in with_note])
+        original_labels = [label.text() for label in with_note if label is not shown]
+        for index, variant in enumerate(("missing", "whitespace", "null", "empty"), start=1):
+            with self.subTest(note=variant):
+                labels = rows.itemAt(index).widget().findChildren(QLabel)
+                self.assertEqual(original_labels, [label.text() for label in labels])
+
+    def test_the_recorded_share_shows_the_senders_note(self):
+        # The recipient's activity as the server records it (activity_share_note.json).
+        self.page = json.loads((EXAMPLES / "activity_share_note.json").read_text("utf-8"))
+        self.dialog.reload()
+        self.finish()
+
+        note = self.page["items"][0]["note"]
+        labels = [label.text() for label in self.dialog.findChildren(QLabel)]
+        self.assertEqual(1, labels.count(note))
+
+    def test_a_received_note_cannot_appear_after_switching_accounts(self):
+        self.page["items"] = [{"id": 4, "kind": "share", "sender": "ana", "note": "Just for you"}]
+        self.dialog.reload()
+        self.api = client.Client("https://quest.test", "other", "other-token")
+        self.finish()
+        self.assertIsNone(self.dialog._inbox._page)
+        self.assertNotIn("Just for you", [label.text() for label in self.dialog.findChildren(QLabel)])
 
     def test_old_filter_replies_cannot_replace_the_new_filter(self):
         window = self.dialog._inbox
