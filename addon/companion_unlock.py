@@ -1,5 +1,4 @@
-"""Companions earned at milestones: Ankilope at a level, Bluma by hours of study, Anki-tan by a
-streak.
+"""Companion unlocks for levels, study hours, and streaks.
 
 The server decides and keeps every unlock; the add-on shows what `GET /api/unlocks/{user}`
 answers. The conditions are defined once in tests/fixtures/companion_unlock.json, which the tests
