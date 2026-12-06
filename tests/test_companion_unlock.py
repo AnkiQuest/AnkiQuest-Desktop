@@ -237,7 +237,7 @@ class UnlockMoment(unittest.TestCase):
         self.assertEqual(sorted(kinds), sorted(example("sharing")["policies"]))
 
 
-class CowArt(unittest.TestCase):
+class BlumaArt(unittest.TestCase):
     def test_bluma_is_drawn_with_her_own_art(self):
         self.assertEqual("bluma", moods.art_owner("bluma"))
         self.assertEqual("aki", moods.art_owner("aki"))
