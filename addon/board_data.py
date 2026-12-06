@@ -35,7 +35,6 @@ class _Board:
     query: _Query
     rows: list
     scopes: list
-    can_hide: bool
     # Why the server showed no other players ("upload_first"), or None.
     locked: object = None
     # When the board switches to the next week (`GET /api/week` `ends_at`, ms); None outside
@@ -69,18 +68,15 @@ def _remember(profile, api, query):
 
 
 def _fetch(api, query):
-    settings = api.deck_settings()
     social = api._request("/api/social/" + api.user)
     scopes = [("friends", "Friends")]
     scopes += [("group:%d" % group["id"], group["name"]) for group in social.get("groups", [])]
-    if isinstance(settings.get("global_leaderboard"), bool):
-        scopes.append(("global", "Global"))
+    scopes.append(("global", "Global"))
     if query.scope not in dict(scopes):
         query = replace(query, scope="friends")
-    features = api.server_info()[0] if "global" in dict(scopes) else frozenset()
     rows = api.leaderboard(**query._params())
     week_ends = _week_ends(api) if query.period == "week" else None
-    return _Board(query, rows, scopes, "global_leaderboard_hide" in features, getattr(rows, "locked", None), week_ends)
+    return _Board(query, rows, scopes, getattr(rows, "locked", None), week_ends)
 
 
 def _week_ends(api):
@@ -139,4 +135,4 @@ def _hide(api, choice, user):
 
 
 def _can_hide(board, row, me):
-    return board.can_hide and board.query.scope == "global" and row.get("user") != me and "periods" not in row
+    return board.query.scope == "global" and row.get("user") != me and "periods" not in row

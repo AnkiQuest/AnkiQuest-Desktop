@@ -16,8 +16,7 @@ from aqt.qt import (
 )
 
 from . import companion_art, share
-from .client import OUTDATED
-from .inbox import error_text, failure
+from .inbox import error_text
 from .language import tr
 
 state = {"popup": None}
@@ -241,35 +240,16 @@ def _buttons(sharing):
     return [friends, copy, save, text, public]
 
 
-def _route(sharing, local, offline=None):
+def _route(sharing, local):
     """Opens the recipient picker. `local` runs instead for a win with no server reference (a
-    moment saved before references), which only the local actions can share. `offline` runs
-    after the error when the server's features can't be read: actions that need no server,
-    such as copying or saving the picture, stay usable."""
+    moment saved before references), which only the local actions can share."""
     from . import moment_share
     if not sharing.owned():
         return
     if moment_share._moment(sharing.win) is None:
         local()
         return
-
-    # A server without the picker's features is older than this add-on.
-    def checked(future):
-        if not sharing.owned():
-            return
-        try:
-            features = future.result()
-        except Exception as error:
-            sharing.status.setText(failure("Couldn't share it (%s).", error))
-            if offline is not None:
-                offline()
-            return
-        if not moment_share._supported(sharing.win, features):
-            sharing.status.setText(tr(OUTDATED))
-            return
-        win_dialog(sharing.dialog, sharing.api, sharing.win, sharing._companion, sharing.current_client, sharing.run).show()
-
-    sharing.run(sharing.api.capabilities, checked)
+    win_dialog(sharing.dialog, sharing.api, sharing.win, sharing._companion, sharing.current_client, sharing.run).show()
 
 
 def win_dialog(parent, api, win, companion, current_client, run, on_sent=None):
@@ -305,7 +285,7 @@ def offer(parent, api, win, companion, current_client, run):
 
 def share_toggle(sharing, buttons):
     """A checkable "Share" button and a hidden column of `buttons` that it shows and hides.
-    On servers with the recipient picker, the button opens the picker instead."""
+    For a win with a server reference, the button opens the recipient picker instead."""
     column = QWidget()
     layout = QVBoxLayout(column)
     layout.setContentsMargins(0, 0, 0, 0)
@@ -315,12 +295,8 @@ def share_toggle(sharing, buttons):
     toggle = QPushButton(tr("Share"))
     toggle.setCheckable(True)
 
-    # The column holds the local actions, so it also opens when the server can't be reached.
     def toggled(checked):
-        def show():
-            column.setVisible(checked)
-
-        _route(sharing, show, show)
+        _route(sharing, lambda: column.setVisible(checked))
 
     toggle.toggled.connect(toggled)
     return toggle, column

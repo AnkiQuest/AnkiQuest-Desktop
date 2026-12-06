@@ -265,7 +265,7 @@ class _Presenter:
     def _allowed(self, item):
         if self._origin is _Origin.PLAYER:
             return True
-        if (item["topic"] == "secured" or item.get("local") and item["topic"] == "goal") and not self._addon.config().get("goal_celebrations", True):
+        if item["topic"] == "secured" and not self._addon.config().get("goal_celebrations", True):
             return False
         return item.get("local") or self._permission is _Permission.ENABLED
 

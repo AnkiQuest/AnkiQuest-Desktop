@@ -131,12 +131,11 @@ class AccountTests(unittest.TestCase):
 
     def test_capabilities_are_read_and_an_older_server_refuses(self):
         api = self.client.Client(self.base, "ana", "device-token")
-        self.assertEqual(frozenset({"share_cards", "wins"}), api.capabilities())
         self.assertEqual((frozenset({"share_cards", "wins"}), "https://anki.example.test"), api.server_info())
         Server.old_server = True
         try:
             with self.assertRaises(self.client.ServerError):
-                api.capabilities()
+                api.server_info()
         finally:
             Server.old_server = False
 

@@ -129,6 +129,17 @@ class HomeRequests(HeldTasks):
         done()
         self.assertEqual(before, self.settings)
 
+    def test_a_late_address_check_cannot_move_another_account(self):
+        there = SimpleNamespace(base="https://main.test", devices=Mock())
+        with patch.object(self.home, "Client", return_value=there):
+            self.home.move_to_main_address(self.api, there.base)
+        done = self.hold_result()
+        self.addon.client = lambda: SimpleNamespace(base=self.api.base, user="bo", token="other")
+        before = (dict(self.settings), repr(self.mw.pm.profile))
+        done()
+        self.assertEqual(before, (dict(self.settings), repr(self.mw.pm.profile)))
+
+
     def test_a_late_restart_never_updates_another_profiles_goal(self):
         with patch.object(self.home.goals, "put", return_value={}), patch.object(self.home, "remember_plan") as remember:
             self.home.restart_plan(self.api, SimpleNamespace(value=7), 20000)
@@ -152,3 +163,60 @@ class HomeRequests(HeldTasks):
         self.home.clear_account()
         self.finish(fail=True)
         self.addon.failed.assert_not_called()
+
+class MainAddress(HeldTasks):
+    """Add-on 14 and 15 left this profile at an older address of its server. It moves to the
+    server's `public_url` once its token works there, with the records kept per address."""
+
+    MAIN = "https://anki.example.test"
+
+    def setUp(self):
+        super().setUp()
+        self.home.clear_account()
+        self.api.language = "en"
+        self.addon._upload_prefs(self.api)["through"] = 1234
+        self.answers = [OSError("offline"), (frozenset({"wins"}), self.MAIN)]
+        self.api.server_info = Mock(side_effect=lambda: self.next_answer())
+        self.there = SimpleNamespace(base=self.MAIN, devices=Mock(return_value={"devices": []}))
+        client = patch.object(self.home, "Client", return_value=self.there, create=True)
+        client.start()
+        self.addCleanup(client.stop)
+
+    def next_answer(self):
+        answer = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    def open_profile(self):
+        """Opens the profile and runs what it starts, as Anki would. The board and the goal have
+        tests of their own."""
+        with patch("builtins.print"), patch.object(self.home, "refresh_board"), patch.object(self.home, "sync_goal"):
+            self.home.on_profile_open()
+            while self.tasks:
+                self.finish()
+
+    def uploads(self):
+        return self.mw.pm.profile[self.addon.UPLOADS_KEY]
+
+    def test_an_offline_open_keeps_the_address_and_the_next_open_moves_with_the_cursor(self):
+        self.open_profile()
+        self.assertEqual(self.api.base, self.settings["url"])
+        self.assertEqual(1234, self.uploads()[self.api.base]["hill"]["through"])
+        self.there.devices.assert_not_called()
+
+        self.open_profile()
+        self.there.devices.assert_called_once_with()
+        self.assertEqual(self.MAIN, self.settings["url"])
+        self.assertEqual(1234, self.uploads()[self.MAIN]["hill"]["through"])
+        self.assertNotIn(self.api.base, self.uploads())
+
+    def test_a_token_refused_at_the_main_address_keeps_everything(self):
+        self.answers = [(frozenset({"wins"}), self.MAIN)]
+        self.there.devices.side_effect = self.addon.ServerError(401, "Sign in again.")
+        self.open_profile()
+        self.there.devices.assert_called_once_with()
+        self.assertEqual(self.api.base, self.settings["url"])
+        self.assertEqual({"hill"}, set(self.uploads()[self.api.base]))
+        self.assertEqual(1234, self.uploads()[self.api.base]["hill"]["through"])
+        self.assertNotIn(self.MAIN, self.uploads())

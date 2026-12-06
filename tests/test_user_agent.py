@@ -37,7 +37,7 @@ class UserAgent(unittest.TestCase):
         return requests[0]
 
     def test_server_requests_name_the_add_on(self):
-        request = self.sent(lambda: client.open_url("https://quest.test/api/capabilities"))
+        request = self.sent(lambda: client.open_url("https://quest.test/api/week"))
         self.assertEqual("AnkiQuest-Desktop", request.get_header("User-agent"))
 
     def test_a_caller_agent_is_kept(self):
