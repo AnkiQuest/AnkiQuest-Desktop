@@ -8,12 +8,12 @@ from unittest.mock import Mock
 
 from addon_loader import ADDON, load_in_package
 
-unlock = load_in_package("aq_cow", "companion_unlock")
-moods = load_in_package("aq_cow", "moods")
-board = load_in_package("aq_cow", "board")
-share = load_in_package("aq_cow", "share")
-client = load_in_package("aq_cow", "client")
-moments = load_in_package("aq_cow", "moments")
+unlock = load_in_package("aq_bluma", "companion_unlock")
+moods = load_in_package("aq_bluma", "moods")
+board = load_in_package("aq_bluma", "board")
+share = load_in_package("aq_bluma", "share")
+client = load_in_package("aq_bluma", "client")
+moments = load_in_package("aq_bluma", "moments")
 
 # Shared rules from AnkiQuest-Server master (docs/desktop.md, Server data).
 FIXTURE = json.loads((ADDON.parent / "tests/fixtures/companion_unlock.json").read_text("utf-8"))
@@ -39,7 +39,7 @@ class SharedConditions(unittest.TestCase):
     def test_every_live_condition_is_worded(self):
         texts = {
             "ankilope": ("Reach level 30", "Level 3 of 30"),
-            "cow": ("Study for 10 hours in total", "6 of 10 hours"),
+            "bluma": ("Study for 10 hours in total", "6 of 10 hours"),
             "anki_tan": ("Keep a 66-day streak", "6 of 66 days"),
         }
         for rule in LIVE:
@@ -68,8 +68,8 @@ class SharedConditions(unittest.TestCase):
         self.assertEqual({rule["requires"]: rule["companion"] for rule in tapped}, unlock.CHIBIS)
         self.assertEqual({rule["companion"] for rule in tapped if rule["status"] == "planned"}, unlock.PLANNED_CHIBIS)
         self.assertEqual("anki_tan_chibi", unlock.chibi_of("anki_tan", {"anki_tan"}, unlock.CHIBIS))
-        self.assertIsNone(unlock.chibi_of("anki_tan", {"cow"}, unlock.CHIBIS), "her base is locked")
-        self.assertIsNone(unlock.chibi_of("cow", {"cow"}, unlock.CHIBIS), "the cow has no chibi")
+        self.assertIsNone(unlock.chibi_of("anki_tan", {"bluma"}, unlock.CHIBIS), "her base is locked")
+        self.assertIsNone(unlock.chibi_of("bluma", {"bluma"}, unlock.CHIBIS), "Bluma has no chibi")
         self.assertEqual("quest_chan_chibi", unlock.chibi_of("quest_chan", {"quest_chan"}, unlock.CHIBIS))
         self.assertIsNone(unlock.chibi_of("quest_chan", {"anki_tan"}, unlock.CHIBIS), "her base is locked")
 
@@ -109,43 +109,43 @@ class SharedConditions(unittest.TestCase):
 class Offered(unittest.TestCase):
     def test_the_servers_answer_is_read_from_the_examples(self):
         found = unlock.parse(example("unlocks"))
-        self.assertEqual({"cow"}, found.unlocks)
+        self.assertEqual({"bluma"}, found.unlocks)
         self.assertEqual({"kind": "level", "value": 2, "goal": 30}, found.progress["ankilope"])
         self.assertEqual(found.unlocks, unlock.parse(example("unlocks_save")).unlocks)
 
         # What cannot be read is left out.
-        odd = unlock.parse({"unlocks": ["cow", 3], "progress": {"ankilope": {"kind": "level"}, "x": 1}})
-        self.assertEqual(({"cow"}, {}), (set(odd.unlocks), odd.progress))
+        odd = unlock.parse({"unlocks": ["bluma", 3], "progress": {"ankilope": {"kind": "level"}, "x": 1}})
+        self.assertEqual(({"bluma"}, {}), (set(odd.unlocks), odd.progress))
         self.assertEqual(frozenset(), unlock.parse(None).unlocks)
 
     def test_fetch_reads_the_unlocks(self):
         api = SimpleNamespace(unlocks=Mock(return_value=example("unlocks")))
-        self.assertEqual({"cow"}, unlock.fetch(api).unlocks)
+        self.assertEqual({"bluma"}, unlock.fetch(api).unlocks)
         api.unlocks.assert_called_once()
 
     def test_each_companion_is_offered_by_its_state(self):
         locked = unlock.Found([], {
             "ankilope": {"kind": "level", "value": 3, "goal": 30},
-            "cow": {"kind": "study_hours", "value": 6, "goal": 10},
+            "bluma": {"kind": "study_hours", "value": 6, "goal": 10},
             "anki_tan": {"kind": "streak", "value": 12, "goal": 66},
         })
-        earned = unlock.Found(["ankilope", "cow"])
+        earned = unlock.Found(["ankilope", "bluma"])
         cases = (
             # (companion, found, current, offered)
             ("aki", None, "aki", Choice.FREE),
             ("none", locked, "aki", Choice.FREE),
             ("ankilope", locked, "aki", Choice.LOCKED),
-            ("cow", locked, "aki", Choice.LOCKED),
+            ("bluma", locked, "aki", Choice.LOCKED),
             ("ankilope", earned, "aki", Choice.UNLOCKED),
-            ("cow", earned, "aki", Choice.UNLOCKED),
+            ("bluma", earned, "aki", Choice.UNLOCKED),
             # The current companion stays a choice, however it was chosen.
             ("ankilope", locked, "ankilope", Choice.UNLOCKED),
             # Before the server answers only the current one shows.
             ("ankilope", None, "aki", Choice.HIDDEN),
             # Neither unlocked nor listed with progress: a secret companion.
             ("ankilope", unlock.Found(), "aki", Choice.HIDDEN),
-            ("cow", unlock.Found(["cow"]), "aki", Choice.UNLOCKED),
-            # Anki-tan, like the cow, was never offered before milestones.
+            ("bluma", unlock.Found(["bluma"]), "aki", Choice.UNLOCKED),
+            # Anki-tan, like Bluma, was never offered before milestones.
             ("anki_tan", locked, "aki", Choice.LOCKED),
             ("anki_tan", unlock.Found(["anki_tan"]), "aki", Choice.UNLOCKED),
         )
@@ -157,11 +157,11 @@ class Offered(unittest.TestCase):
 class Client(unittest.TestCase):
     def test_saving_says_the_add_on_shows_locks(self):
         api = client.Client("https://example.test", "hill", "secret")
-        api._request = Mock(return_value={"companion": "cow"})
+        api._request = Mock(return_value={"companion": "bluma"})
         api.unlocks()
         api._request.assert_called_with("/api/unlocks/hill")
-        self.assertEqual("cow", api.set_companion("cow"))
-        api._request.assert_called_with("/api/companion/hill", {"companion": "cow"}, extra={"X-AnkiQuest-Companions": "milestones"})
+        self.assertEqual("bluma", api.set_companion("bluma"))
+        api._request.assert_called_with("/api/companion/hill", {"companion": "bluma"}, extra={"X-AnkiQuest-Companions": "milestones"})
 
     def test_a_found_chibi_is_reported_without_proof(self):
         api = client.Client("https://example.test", "hill", "secret")
@@ -182,7 +182,7 @@ class Client(unittest.TestCase):
             api.unlocks()
         finally:
             client.request_json = original
-        self.assertEqual("aki, ankilope, cow, anki_tan", sent.get("X-AnkiQuest-Companion-Art"))
+        self.assertEqual("aki, ankilope, bluma, anki_tan", sent.get("X-AnkiQuest-Companion-Art"))
 
     def test_the_header_names_the_companions_moments_draw(self):
         # moments.joined filters by moods.NAMES; the header must name the same companions.
@@ -205,44 +205,44 @@ class Client(unittest.TestCase):
             client.request_json = original
         self.assertEqual("de", sent.get("Accept-Language"))
 
-    def test_the_cow_can_be_saved_and_read(self):
-        self.assertIn("cow", client.COMPANIONS)
+    def test_bluma_can_be_saved_and_read(self):
+        self.assertIn("bluma", client.COMPANIONS)
         self.assertIn("anki_tan", client.COMPANIONS)
         api = client.Client("https://example.test", "hill", "secret")
-        api._request = Mock(return_value={"companion": "cow"})
-        self.assertEqual("cow", api.companion())
+        api._request = Mock(return_value={"companion": "bluma"})
+        self.assertEqual("bluma", api.companion())
 
 
 class UnlockMoment(unittest.TestCase):
     def test_the_moment_shows_the_companion_that_joined(self):
-        row = next(row for row in example("notifications_companion") if row.get("moment") == "companion:cow")
+        row = next(row for row in example("notifications_companion") if row.get("moment") == "companion:bluma")
         item = moments._notice(row)
         self.assertEqual(("companion", "Bluma joined you!"), (item["topic"], item["title"]))
         self.assertEqual("Bluma joined me!", item["share"]["title"])
-        self.assertEqual("cow", moments.shown_companion(item, "aki"))
+        self.assertEqual("bluma", moments.shown_companion(item, "aki"))
         self.assertEqual("bluma_happy", moments._pose(item, moments.shown_companion(item, "none")))
         level = moments._notice({**row, "moment": "level:3", "topic": "level"})
         self.assertEqual("aki", moments.shown_companion(level, "aki"))
 
     def test_a_companion_the_add_on_cannot_draw_waits(self):
         # Shown, it would announce the horse with the chosen companion's art; it waits instead.
-        row = next(row for row in example("notifications_companion") if row.get("moment") == "companion:cow")
+        row = next(row for row in example("notifications_companion") if row.get("moment") == "companion:bluma")
         self.assertTrue(moments._drawable(moments._notice(row)))
         self.assertFalse(moments._drawable(moments._notice({**row, "moment": "companion:horse"})))
         self.assertFalse(moments._drawable(moments._notice({**row, "moment": None})))
 
     def test_the_sharing_settings_name_the_new_kind(self):
-        sharing = load_in_package("aq_cow", "sharing")
+        sharing = load_in_package("aq_bluma", "sharing")
         kinds = [kind for kind, _ in sharing.KINDS]
         self.assertEqual(sorted(kinds), sorted(example("sharing")["policies"]))
 
 
-class CowArt(unittest.TestCase):
-    def test_the_cow_is_drawn_with_blumas_own_art(self):
-        self.assertEqual("cow", moods.art_owner("cow"))
+class BlumaArt(unittest.TestCase):
+    def test_bluma_is_drawn_with_her_own_art(self):
+        self.assertEqual("bluma", moods.art_owner("bluma"))
         self.assertEqual("aki", moods.art_owner("aki"))
-        self.assertEqual("bluma_sad", moods.companion_pose("cow", "aki_at_risk"))
-        self.assertEqual("bluma_face.png", Path(share.face_path("cow")).name)
+        self.assertEqual("bluma_sad", moods.companion_pose("bluma", "aki_at_risk"))
+        self.assertEqual("bluma_face.png", Path(share.face_path("bluma")).name)
 
     def test_the_deck_list_marks_every_companion_picture(self):
         today = {"art": "/a.png", "mood": None, "winner": "/w.png"}
@@ -253,15 +253,15 @@ class CowArt(unittest.TestCase):
         self.assertEqual(("aki_face", "aki_streak", "aki_sad"), moods.PREVIEW_POSES)
         self.assertEqual(["aki_face", "aki_streak", "aki_sad"], moods.preview("aki"))
         self.assertEqual(["ankilope_face", "ankilope_streak", "ankilope_sad"], moods.preview("ankilope"))
-        self.assertEqual(["bluma_face", "bluma_streak", "bluma_sad"], moods.preview("cow"))
+        self.assertEqual(["bluma_face", "bluma_streak", "bluma_sad"], moods.preview("bluma"))
         self.assertEqual(["anki_tan_face", "anki_tan_streak", "anki_tan_sad"], moods.preview("anki_tan"))
         self.assertEqual([], moods.preview("none"))
-        for companion in ("aki", "ankilope", "cow", "anki_tan"):
+        for companion in ("aki", "ankilope", "bluma", "anki_tan"):
             for pose in moods.preview(companion):
                 self.assertTrue((ADDON / "art" / (pose + ".png")).is_file(), pose)
 
-    def test_the_cow_has_one_name(self):
-        self.assertEqual("Bluma", moods.NAMES["cow"])
+    def test_bluma_has_one_name(self):
+        self.assertEqual("Bluma", moods.NAMES["bluma"])
         mentions = [path.name for path in ADDON.glob("*.py") if "Bluma" in path.read_text("utf-8")]
         self.assertEqual(["moods.py"], mentions)
 
