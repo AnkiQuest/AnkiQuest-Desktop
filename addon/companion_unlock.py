@@ -1,5 +1,4 @@
-"""Companions earned at milestones: Ankilope at a level, the cow by hours of study, Anki-tan by a
-streak.
+"""Companion unlocks for levels, study hours, and streaks.
 
 The server decides and keeps every unlock; the add-on shows what `GET /api/unlocks/{user}`
 answers. The conditions are defined once in tests/fixtures/companion_unlock.json, which the tests
@@ -12,7 +11,7 @@ from enum import Enum, auto
 from . import moods
 
 # Companions earned at a milestone, in the picker's order.
-EARNED = (moods.ANKILOPE_ID, moods.COW, moods.ANKI_TAN)
+EARNED = (moods.ANKILOPE_ID, moods.BLUMA, moods.ANKI_TAN)
 
 # What each milestone counts, as the fixture names it.
 LEVEL, STUDY_HOURS, STREAK = "level", "study_hours", "streak"

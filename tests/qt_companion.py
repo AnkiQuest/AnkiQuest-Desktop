@@ -22,7 +22,7 @@ companion_ui.tr = lambda text: text
 
 LOCKED = {"unlocks": [], "progress": {
     "ankilope": {"kind": "level", "value": 3, "goal": 30},
-    "cow": {"kind": "study_hours", "value": 6, "goal": 10},
+    "bluma": {"kind": "study_hours", "value": 6, "goal": 10},
 }}
 
 
@@ -61,10 +61,10 @@ class Picker(unittest.TestCase):
 
     def test_locked_companions_show_their_condition_and_cannot_be_chosen(self):
         picker = self.picker()
-        self.assertEqual(["aki", "ankilope", "cow", "none"], self.cards(picker))
+        self.assertEqual(["aki", "ankilope", "bluma", "none"], self.cards(picker))
         self.assertEqual(["Ankilope", "Reach level 30", "Level 3 of 30"], self.texts(self.card(picker, "ankilope")))
-        self.assertEqual(["Bluma", "Study for 10 hours in total", "6 of 10 hours"], self.texts(self.card(picker, "cow")))
-        for companion in ("ankilope", "cow"):
+        self.assertEqual(["Bluma", "Study for 10 hours in total", "6 of 10 hours"], self.texts(self.card(picker, "bluma")))
+        for companion in ("ankilope", "bluma"):
             self.assertFalse(self.card(picker, companion).isEnabled(), companion)
         self.card(picker, "ankilope").click()
         self.assertEqual("aki", picker.chosen())
@@ -72,15 +72,15 @@ class Picker(unittest.TestCase):
         self.assertEqual("none", picker.chosen())
 
     def test_an_unlocked_companion_is_chosen_and_saved(self):
-        self.answer = {"unlocks": ["cow"], "progress": {"ankilope": LOCKED["progress"]["ankilope"]}}
+        self.answer = {"unlocks": ["bluma"], "progress": {"ankilope": LOCKED["progress"]["ankilope"]}}
         picker = self.picker()
-        cow = self.card(picker, "cow")
-        self.assertTrue(cow.isEnabled())
-        self.assertEqual(["Bluma"], self.texts(cow))
-        cow.click()
+        bluma = self.card(picker, "bluma")
+        self.assertTrue(bluma.isEnabled())
+        self.assertEqual(["Bluma"], self.texts(bluma))
+        bluma.click()
         picker._save()
-        self.api.set_companion.assert_called_once_with("cow")
-        self.assertEqual(["cow"], self.saved)
+        self.api.set_companion.assert_called_once_with("bluma")
+        self.assertEqual(["bluma"], self.saved)
 
     def test_an_older_server_asks_for_an_update(self):
         self.api.unlocks.side_effect = NotFound()
@@ -90,10 +90,10 @@ class Picker(unittest.TestCase):
 
     def test_the_current_companion_shows_before_the_server_answers(self):
         self.api.unlocks.side_effect = OSError("offline")
-        self.api.companion.return_value = "cow"
-        picker = companion_ui.Picker(None, self.mw, self.api, lambda: self.current, "cow", self.saved.append)
-        self.assertEqual(["aki", "cow", "none"], self.cards(picker))
-        self.assertEqual("cow", picker.chosen())
+        self.api.companion.return_value = "bluma"
+        picker = companion_ui.Picker(None, self.mw, self.api, lambda: self.current, "bluma", self.saved.append)
+        self.assertEqual(["aki", "bluma", "none"], self.cards(picker))
+        self.assertEqual("bluma", picker.chosen())
 
     def test_each_card_previews_its_poses(self):
         self.answer = {"unlocks": ["ankilope"], "progress": {}}
@@ -195,9 +195,9 @@ class Picker(unittest.TestCase):
         self.api.unlock.assert_not_called()
 
     def test_an_account_switch_cancels_a_queued_save(self):
-        self.answer = {"unlocks": ["cow"], "progress": {}}
+        self.answer = {"unlocks": ["bluma"], "progress": {}}
         picker = self.picker()
-        self.card(picker, "cow").click()
+        self.card(picker, "bluma").click()
         self.queue()
         picker._save()
         self.current = SimpleNamespace(base=self.api.base, user="other", token="other")
@@ -297,8 +297,8 @@ class Picker(unittest.TestCase):
 
     def test_every_companion_shows_its_own_pictures_unchanged(self):
         # Bluma has her own pictures: her face is hers, and no picture is recoloured on the way.
-        self.assertEqual("bluma_face.png", Path(share.face_path("cow")).name)
-        for companion in ("aki", "ankilope", "cow", "anki_tan"):
+        self.assertEqual("bluma_face.png", Path(share.face_path("bluma")).name)
+        for companion in ("aki", "ankilope", "bluma", "anki_tan"):
             for path in (share.face_path(companion), companion_art.pose_path(moods.mood_pose(companion, moods.SAD, 3))):
                 with self.subTest(companion=companion, picture=Path(path).name):
                     shown = companion_art.pixmap(path).toImage().convertToFormat(QImage.Format.Format_ARGB32)

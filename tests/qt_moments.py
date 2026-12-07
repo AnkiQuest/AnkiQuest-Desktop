@@ -194,7 +194,7 @@ class Moments(unittest.TestCase):
         self.addon.home._streak_title.assert_called_with(summary)
 
     def joined(self, unread=True):
-        return {"key": "companion:cow", "topic": "companion", "at": 60, "title": "Bluma joined you!",
+        return {"key": "companion:bluma", "topic": "companion", "at": 60, "title": "Bluma joined you!",
                 "body": "You have studied for 10 hours in total.", "notice": 5, "unread": unread}
 
     def test_a_companion_that_joined_is_revealed_before_the_card(self):
@@ -210,7 +210,7 @@ class Moments(unittest.TestCase):
         reveal.choose.click()
         self.flush()
         api, companion, _run = self.addon.choose_companion.call_args.args
-        self.assertEqual((self.api, "cow"), (api, companion))
+        self.assertEqual((self.api, "bluma"), (api, companion))
         self.assertIn(("/api/activity/sam/read", {"ids": [5]}, None), self.requests)
         self.assertEqual(["level:4"], [item["key"] for item in self.presenter._card._items])
 
@@ -228,7 +228,7 @@ class Moments(unittest.TestCase):
         self.offer(self.joined(unread=False))
         self.transition("overview", "review")
         self.assertIsNone(self.presenter._reveal)
-        self.assertEqual(["companion:cow"], [item["key"] for item in self.presenter._card._items])
+        self.assertEqual(["companion:bluma"], [item["key"] for item in self.presenter._card._items])
 
     def test_studying_closes_the_reveal_and_it_plays_again_later(self):
         self.offer(self.joined())
@@ -269,7 +269,7 @@ class Moments(unittest.TestCase):
         reveal = self.revealed()
         reveal.choose.click()
         api, companion, run = self.addon.choose_companion.call_args.args
-        self.assertEqual(("token", "cow"), (api.token, companion))
+        self.assertEqual(("token", "bluma"), (api.token, companion))
 
         # The save waits in the task queue while the account changes.
         saved, done = [], Mock()
