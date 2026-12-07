@@ -37,7 +37,7 @@ jobs:
       code: ${{ steps.changed.outputs.code }}
     steps:
       - id: changed
-        uses: AnkiQuest/Dev/.github/actions/code-changed@master
+        uses: AnkiQuest/Infra/.github/actions/code-changed@master
         with:
           docs: |
             *.md
@@ -68,7 +68,7 @@ jobs:
           workspaces: tools/package-addon
       - name: Install ankiquest-ci
         working-directory: ${{ runner.temp }}
-        run: cargo install --locked --debug --git https://github.com/AnkiQuest/Dev --branch master --root . ankiquest-ci
+        run: cargo install --locked --debug --git https://github.com/AnkiQuest/Infra --branch master --root . ankiquest-ci
       - name: Stage the fixtures and companion pictures for the add-on tests
         run: |
           "$RUNNER_TEMP/bin/ankiquest-ci" server-data
@@ -118,7 +118,7 @@ jobs:
       # examples (docs/desktop.md, Server data).
       - name: Install ankiquest-ci
         working-directory: ${{ runner.temp }}
-        run: cargo install --locked --debug --git https://github.com/AnkiQuest/Dev --branch master --root . ankiquest-ci
+        run: cargo install --locked --debug --git https://github.com/AnkiQuest/Infra --branch master --root . ankiquest-ci
       - name: Fetch the server's fixtures and examples
         run: '"$RUNNER_TEMP/bin/ankiquest-ci" server-data'
       # The tests read the companion pictures of the pinned AnkiQuest-Art release,
@@ -165,7 +165,7 @@ jobs:
           fetch-depth: 0
       - name: Install ankiquest-ci
         working-directory: ${{ runner.temp }}
-        run: cargo install --locked --debug --git https://github.com/AnkiQuest/Dev --branch master --root . ankiquest-ci
+        run: cargo install --locked --debug --git https://github.com/AnkiQuest/Infra --branch master --root . ankiquest-ci
       - name: Find the base commit's screenshot baseline
         id: baseline
         env:
@@ -276,13 +276,13 @@ jobs:
 
   # The README banner and social preview, drawn from this commit's
   # screenshots and the duo master of the pinned AnkiQuest-Art release by
-  # AnkiQuest/Dev's shared tool (docs/graphics/banner.toml). It runs when
+  # AnkiQuest/Infra's shared tool (docs/graphics/banner.toml). It runs when
   # the screenshots differ from the baseline too: the banner follows the
   # drawing, not the baseline.
   banner:
     needs: [changes, screenshots]
     if: ${{ !cancelled() && needs.changes.outputs.code == 'true' && needs.screenshots.result != 'skipped' }}
-    uses: AnkiQuest/Dev/.github/workflows/banner.yml@master
+    uses: AnkiQuest/Infra/.github/workflows/banner.yml@master
     with:
       screens-artifact: screenshots
       screens-path: build/screenshots
@@ -299,7 +299,7 @@ jobs:
           persist-credentials: false
       - name: Install ankiquest-ci
         working-directory: ${{ runner.temp }}
-        run: cargo install --locked --debug --git https://github.com/AnkiQuest/Dev --branch master --root . ankiquest-ci
+        run: cargo install --locked --debug --git https://github.com/AnkiQuest/Infra --branch master --root . ankiquest-ci
       - name: Check the shared workflow rules
         env:
           GH_TOKEN: ${{ github.token }}
