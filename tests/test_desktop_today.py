@@ -1,6 +1,7 @@
 """Desktop Today panel, daily goal, deck states and session recaps; run with python -m unittest discover -s tests."""
 
 import ast
+import json
 import re
 import sqlite3
 import sys
@@ -9,6 +10,7 @@ import unittest
 from concurrent.futures import Future
 from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from zoneinfo import ZoneInfo
@@ -33,15 +35,18 @@ def node(deck_id, name="", new=0, review=0, learn=0, intraday=0, children=()):
 def database():
     db = sqlite3.connect(":memory:")
     db.executescript(
-        "create table cards (id integer, did integer, odid integer, queue integer, due integer, odue integer);"
+        "create table cards (id integer, did integer, odid integer, queue integer, due integer, odue integer, nid integer);"
         "create table revlog (id integer, cid integer, ease integer, type integer, time integer);"
     )
     return db
 
 
-def collection(db, tree, today_number=100, cutoff=1_000_000):
+def collection(db, tree, today_number=100, cutoff=1_000_000, presets=None):
+    """A collection on `db`; `presets` maps a deck to its preset, by default one that buries nothing."""
+    presets = presets or {}
     return SimpleNamespace(
         sched=SimpleNamespace(today=today_number, day_cutoff=cutoff, deck_due_tree=lambda: tree),
+        decks=SimpleNamespace(config_dict_for_deck_id=lambda deck: presets.get(deck, {})),
         db=SimpleNamespace(
             all=lambda sql, *args: db.execute(sql, args).fetchall(),
             first=lambda sql, *args: db.execute(sql, args).fetchone(),
@@ -240,7 +245,8 @@ class GoalTests(unittest.TestCase):
             (1, 1, 0, 2, 100, 0), (2, 1, 0, 2, 100, 0), (3, 1, 0, 2, 90, 0), (4, 1, 0, 2, 105, 0),
             (5, 9, 1, 2, 0, 80), (6, 1, 0, 1, cutoff - 10, 0), (7, 1, 0, 1, cutoff + 10, 0), (8, 1, 0, 3, 100, 0),
         ]
-        db.executemany("insert into cards values (?, ?, ?, ?, ?, ?)", rows)
+        # Each card is its own note.
+        db.executemany("insert into cards values (?, ?, ?, ?, ?, ?, ?)", [row + (row[0],) for row in rows])
         db.executemany("insert into revlog values (?, ?, ?, ?, ?)", [
             (start_ms + 1, 1, 3, 1, 60_000), (start_ms + 2, 1, 3, 1, 30_000), (start_ms + 3, 2, 3, 1, 50_000),
             (start_ms - 1, 3, 3, 1, 999_999), (start_ms + 4, 3, 0, 4, 999_999),
@@ -248,6 +254,33 @@ class GoalTests(unittest.TestCase):
         tree = node(0, children=[node(1, new=4), node(2, new=3)])
         load = goals.load(collection(db, tree, 100, cutoff))
         self.assertEqual(goals.Load(100, 2, 2, 2 + 2 + 7, 2), load)
+
+
+    def test_load_leaves_out_siblings_the_study_screen_buries(self):
+        db = database()
+        # Three notes, each with both directions due today as reviews.
+        db.executemany("insert into cards values (?, ?, ?, ?, ?, ?, ?)", [
+            (card, 1, 0, 2, 100, 0, card // 2) for card in range(6)
+        ])
+        tree = node(0, children=[node(1)])
+        burying = {1: {"rev": {"bury": True}}}
+        self.assertEqual(3, goals.load(collection(db, tree, 100, presets=burying)).due_today)
+        self.assertEqual(6, goals.load(collection(db, tree, 100)).due_today)
+
+
+class GoalCardsTests(unittest.TestCase):
+    """The goal's cards follow AnkiQuest-Server's tests/fixtures/daily_goal_cards.json, as Android does."""
+
+    def test_every_shared_case(self):
+        fixture = json.loads((Path(__file__).parent / "fixtures/daily_goal_cards.json").read_text("utf-8"))
+        self.assertTrue(fixture["cases"])
+        for case in fixture["cases"]:
+            with self.subTest(case["name"]):
+                cards = [goals.GoalCard(**card) for card in case["cards"]]
+                self.assertEqual(
+                    goals.GoalCards(case["due_today"], case["backlog"]),
+                    goals.goal_cards(cards, fixture["today"]),
+                )
 
 
 class ProjectionTests(unittest.TestCase):
@@ -403,7 +436,7 @@ class DeckDayTests(unittest.TestCase):
 
     def test_load_days_queries_learning_due_before_rollover(self):
         db = database()
-        db.executemany("insert into cards values (?, ?, ?, ?, ?, ?)", [
+        db.executemany("insert into cards (id, did, odid, queue, due, odue) values (?, ?, ?, ?, ?, ?)", [
             (1, 3, 0, 1, 2000, 0), (2, 3, 0, 1, 1500, 0), (3, 3, 0, 1, 900, 0), (4, 3, 0, 1, 9000, 0), (5, 9, 3, 1, 1200, 0),
         ])
         col = collection(db, self.tree(), cutoff=5000)
