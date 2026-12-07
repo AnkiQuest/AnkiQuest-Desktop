@@ -300,11 +300,15 @@ STUDIED_SQL = (
     "select count(distinct cid), coalesce(sum(time), 0) from revlog "
     "where id >= ? and ease > 0 and type < 4"
 )
-REVIEWS_SQL = (
-    "select coalesce(sum(day = ?), 0), coalesce(sum(day < ?), 0) from "
-    "(select case when odid != 0 then odue else due end as day from cards where queue = 2)"
+# Learning cards due before the day ends, day learning and reviews due today or earlier, with
+# each card's home deck, whose preset says what it buries.
+GOAL_CARDS_SQL = (
+    "select nid, case when queue in (1, 4) then 'learning' when queue = 3 then 'day_learning' "
+    "else 'review' end, case when odid != 0 and queue = 2 then odue else due end, "
+    "case when odid != 0 then odid else did end from cards "
+    "where (queue in (1, 4) and due < ?) or (queue = 3 and due <= ?) "
+    "or (queue = 2 and (case when odid != 0 then odue else due end) <= ?)"
 )
-LEARNING_SQL = "select count() from cards where (queue in (1, 4) and due < ?) or (queue = 3 and due <= ?)"
 FORECAST_SQL = (
     "select count() from (select case when odid != 0 then odue else due end as day from cards "
     "where type = 2 and queue = 2) where day between ? and ?"
@@ -312,16 +316,68 @@ FORECAST_SQL = (
 ANSWER_SQL = "select avg(time) from revlog where id >= ? and ease > 0 and type < 4 and time > 0"
 
 
+GoalCard = namedtuple("GoalCard", "note kind day bury_reviews bury_day_learning")
+GoalCards = namedtuple("GoalCards", "due_today backlog")
+# The order the study queue gathers cards in.
+GATHER_ORDER = {"learning": 0, "day_learning": 1, "review": 2}
+
+
+def goal_cards(cards, today):
+    """Which cards count toward today's part of the goal and which are the overdue backlog, by
+    AnkiQuest-Server's tests/fixtures/daily_goal_cards.json, as Android does.
+
+    A card is buried when a card of its note gathered before it has the burying option for its
+    kind; learning cards never are. Overdue reviews always count in the backlog. Reviews after
+    today count nowhere. New cards come from Anki's deck list, which buries itself."""
+    gathered = sorted(
+        (card for card in cards if card.kind != "review" or card.day <= today),
+        key=lambda card: (card.note, GATHER_ORDER[card.kind], card.day),
+    )
+    due_today = backlog = 0
+    note = None
+    for card in gathered:
+        # A new note: nothing gathered before buries this card.
+        if card.note != note:
+            note, buries_reviews, buries_day_learning = card.note, False, False
+        buried = {"learning": False, "day_learning": buries_day_learning, "review": buries_reviews}[card.kind]
+        buries_reviews = buries_reviews or card.bury_reviews
+        buries_day_learning = buries_day_learning or card.bury_day_learning
+
+        if card.kind == "review" and card.day < today:
+            backlog += 1
+            continue
+        if not buried:
+            due_today += 1
+    return GoalCards(due_today, backlog)
+
+
+def read_goal_cards(col):
+    """The collection's due learning cards and reviews, with their presets' burying options."""
+    buries = {}
+
+    def options(deck):
+        if deck not in buries:
+            config = col.decks.config_dict_for_deck_id(deck)
+            buries[deck] = (bool(config.get("rev", {}).get("bury")), bool(config.get("buryInterdayLearning")))
+        return buries[deck]
+
+    rows = col.db.all(GOAL_CARDS_SQL, col.sched.day_cutoff, col.sched.today, col.sched.today)
+    return [
+        GoalCard(nid, kind, 0 if kind == "learning" else day, *options(deck))
+        for nid, kind, day, deck in rows
+    ]
+
+
 def load(col, tree=None):
     """What the collection says about today. Call where the collection may be read."""
     today = col.sched.today
     cutoff = col.sched.day_cutoff
     studied, time_ms = col.db.first(STUDIED_SQL, (cutoff - 86_400) * 1000)
-    due_reviews, backlog = col.db.first(REVIEWS_SQL, today, today)
-    learning = col.db.scalar(LEARNING_SQL, cutoff, today)
+    # Learning and reviews without the siblings the study screen buries.
+    cards = goal_cards(read_goal_cards(col), today)
     tree = col.sched.deck_due_tree() if tree is None else tree
     new_cards = sum(child.new_count for child in tree.children)
-    return Load(today, studied or 0, int(time_ms or 0) // 60_000, (due_reviews or 0) + (learning or 0) + new_cards, backlog or 0)
+    return Load(today, studied or 0, int(time_ms or 0) // 60_000, cards.due_today + new_cards, cards.backlog)
 
 
 def daily_due(col):
