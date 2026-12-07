@@ -231,8 +231,8 @@ class Stage(Enum):
 
 
 # The companions in the picker's order, and the names it shows; "none" is named by the picker.
-AKI, ANKILOPE_ID, COW, ANKI_TAN, NONE = "aki", "ankilope", "cow", "anki_tan", "none"
-NAMES = {AKI: "Aki", ANKILOPE_ID: "Ankilope", COW: "Bluma", ANKI_TAN: "Anki-tan"}
+AKI, ANKILOPE_ID, BLUMA, ANKI_TAN, NONE = "aki", "ankilope", "bluma", "anki_tan", "none"
+NAMES = {AKI: "Aki", ANKILOPE_ID: "Ankilope", BLUMA: "Bluma", ANKI_TAN: "Anki-tan"}
 
 # The Aki poses each picker card previews, in the phone's order: face, fire, sad.
 PREVIEW_POSES = ("aki_face", "aki_streak", "aki_sad")
@@ -401,7 +401,7 @@ ANKI_TAN_POSES = {
 }
 
 # Each companion's art by pose.
-_POSES = {AKI: AKI_POSES, ANKILOPE_ID: ANKILOPE, COW: BLUMA_POSES, ANKI_TAN: ANKI_TAN_POSES}
+_POSES = {AKI: AKI_POSES, ANKILOPE_ID: ANKILOPE, BLUMA: BLUMA_POSES, ANKI_TAN: ANKI_TAN_POSES}
 
 
 def current(profile, now_ms):

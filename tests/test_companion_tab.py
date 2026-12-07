@@ -18,7 +18,7 @@ Phase, Motion, Beam = reveal.Phase, reveal.Motion, reveal.Beam
 
 def unlock_row(**changes):
     rows = json.loads((EXAMPLES / "notifications_companion.json").read_text("utf-8"))
-    return {**next(row for row in rows if row.get("moment") == "companion:cow"), **changes}
+    return {**next(row for row in rows if row.get("moment") == "companion:bluma"), **changes}
 
 
 class MoodLine(unittest.TestCase):
@@ -111,7 +111,7 @@ class RevealStates(unittest.TestCase):
 class Beams(unittest.TestCase):
     def test_every_companion_has_its_beam(self):
         expected = {
-            "aki": Beam.WHITE, "ankilope": Beam.BLUE, "cow": Beam.PURPLE,
+            "aki": Beam.WHITE, "ankilope": Beam.BLUE, "bluma": Beam.PURPLE,
             "anki_tan": Beam.GOLD, "anki_tan_chibi": Beam.RAINBOW,
             "quest_chan": Beam.GOLD, "quest_chan_chibi": Beam.RAINBOW, "leech_kun": Beam.GOLD,
         }
@@ -125,7 +125,7 @@ class Beams(unittest.TestCase):
 class Due(unittest.TestCase):
     def test_an_unread_unlock_plays_the_reveal(self):
         item = moments._notice(unlock_row())
-        self.assertEqual("cow", moments.joined(item))
+        self.assertEqual("bluma", moments.joined(item))
         self.assertEqual(unlock_row()["id"], item["notice"])
         self.assertTrue(reveal.due(item))
 
@@ -138,7 +138,7 @@ class Due(unittest.TestCase):
         self.assertFalse(reveal.due(moments._notice(unlock_row(moment="level:3", topic="level"))))
 
         # Moments saved before the reveal existed carry no notice and stay cards.
-        self.assertFalse(reveal.due({"key": "companion:cow", "topic": "companion", "at": 1, "title": "", "body": ""}))
+        self.assertFalse(reveal.due({"key": "companion:bluma", "topic": "companion", "at": 1, "title": "", "body": ""}))
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-# Do not rename: .github/screenshot_baseline.cjs looks for this file's runs.
+# Do not rename: ankiquest-ci screenshot-baseline looks for this file's runs.
 #
 # Stores the add-on screenshots of each master commit as the
 # screenshot-baseline artifact. CI's Screenshots job compares a pull
