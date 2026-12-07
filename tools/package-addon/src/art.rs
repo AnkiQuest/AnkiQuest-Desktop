@@ -1,56 +1,50 @@
-//! The add-on's companion pictures, from the AnkiQuest-Art release that
-//! `ankiquest-art.json` pins.
+//! The add-on's companion pictures, from the Art release that
+//! `ankiquest-art.json` pins. The pin names the repository that published
+//! the release; a pin from before it did means AnkiQuest-Art.
 //!
 //! `addon-art.zip` holds `art/<name>.png`, `<companion>_face.png` and
 //! Anki-tan's licence, `art/LICENSE-Anki-tan.md`. The add-on uses the licence
 //! and pictures under `art/` and the release's `poses.json`. Each asset is
 //! downloaded into a cache named by its SHA-256 and checked against the pin
 //! before every use, so a build works offline after the first.
-//! The pin names the repository that published the release; a pin from
-//! before it did means AnkiQuest-Art.
 //! `ANKIQUEST_ART_DIR` names a folder holding the
 //! release assets to use instead of downloading them, for a release not
 //! published yet; they are checked against the pin the same way.
 
-use std::env;
 use std::fs;
 use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::Path;
 
 use serde_json::Value;
-use sha2::{Digest, Sha256};
+
+use crate::release::{self, Source};
 
 use crate::zip;
 
 /// The pin file, at the repository root.
 pub(super) const PIN: &str = "ankiquest-art.json";
 
-/// The repository of a pin that names none: AnkiQuest-Art published every
-/// release before the pin named its repository.
-const DEFAULT_REPOSITORY: &str = "AnkiQuest/AnkiQuest-Art";
-
-/// The organisation every release repository belongs to.
-const OWNER: &str = "AnkiQuest";
+/// Where AnkiQuest-Art published its release assets, for a pin that names
+/// no repository.
+const RELEASES: &str = "https://github.com/AnkiQuest/AnkiQuest-Art/releases/download";
 
 /// The release asset with the add-on's pictures.
 const PICTURES: &str = "addon-art.zip";
 
+/// Art's releases and their pin, shared with the other assets
+/// (see `release`).
+const SOURCE: Source = Source {
+    pin: PIN,
+    repository: "Art",
+    releases: RELEASES,
+    local_dir: "ANKIQUEST_ART_DIR",
+    cache_dir: "ANKIQUEST_ART_CACHE",
+    cache_name: "ankiquest-art",
+};
+
 /// The release asset naming the poses and their fallbacks, copied beside the
 /// code for the add-on to read.
 const POSES_JSON: &str = "poses.json";
-
-/// A folder of release assets to use instead of downloading them.
-const LOCAL_DIR: &str = "ANKIQUEST_ART_DIR";
-
-/// The download cache, if not the default.
-const CACHE_DIR: &str = "ANKIQUEST_ART_CACHE";
-
-/// The cache's folder name inside the user's cache folder.
-const CACHE_NAME: &str = "ankiquest-art";
-
-/// Length of a SHA-256 digest in hexadecimal.
-const SHA256_HEX_LEN: usize = 64;
 
 /// The folder of the poses, inside the add-on and the asset.
 const POSES: &str = "art";
@@ -65,31 +59,27 @@ const PNG: &str = ".png";
 /// Anki-tan's licence, which her pictures (CC BY-SA 4.0) travel with.
 const LICENCE: &str = "art/LICENSE-Anki-tan.md";
 
-/// Where the assets come from.
-#[derive(Debug, PartialEq)]
-enum Origin {
-    /// The published release `tag` of `repository`.
-    Release { repository: String, tag: String },
-    /// A folder of assets, for a release not published yet.
-    Local(PathBuf),
-}
-
-/// What the pin file says about the release.
-#[derive(Debug)]
-struct Pin {
-    repository: String,
-    tag: Option<String>,
-    assets: Value,
-}
-
-/// Unpacks the pinned pictures into `addon`.
+/// Unpacks the pinned pictures and poses into `addon`.
 pub(super) fn fetch(repo: &Path, addon: &Path) -> Result<(), String> {
-    let pin = Pin::read(&repo.join(PIN))?;
-    let local = env::var_os(LOCAL_DIR).map(PathBuf::from);
-    let origin = origin(&pin, local)?;
-    let pictures = asset(&pin, &origin, PICTURES)?;
-    let poses = asset(&pin, &origin, POSES_JSON)?;
+    let pictures = release::fetch(&SOURCE, repo, PICTURES)?;
+    let poses = release::fetch(&SOURCE, repo, POSES_JSON)?;
     install(&pictures, &poses, addon)
+}
+
+/// Whether `name` is a picture the asset may hold: `art/<name>.png` or
+/// `<companion>_face.png`, nothing outside the add-on folder.
+fn picture(name: &str) -> bool {
+    let plain = |file: &str| {
+        file.ends_with(PNG)
+            && file
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'.')
+            && !file.starts_with('.')
+    };
+    match name.split_once('/') {
+        Some((folder, file)) => folder == POSES && plain(file),
+        None => name.ends_with(FACE_SUFFIX) && plain(name),
+    }
 }
 
 /// Unpacks the pictures in `bytes`, an `addon-art.zip`, into `addon`,
@@ -121,171 +111,6 @@ fn unpack(bytes: &[u8], addon: &Path) -> Result<(), String> {
     }
     Ok(())
 }
-
-impl Pin {
-    /// The pin file at `path`.
-    fn read(path: &Path) -> Result<Self, String> {
-        let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let value: Value =
-            serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-        let repository = value
-            .get("repository")
-            .and_then(Value::as_str)
-            .unwrap_or(DEFAULT_REPOSITORY);
-        if !release_repository(repository) {
-            return Err(format!("{PIN} names an invalid repository {repository}"));
-        }
-        Ok(Self {
-            repository: repository.to_owned(),
-            tag: value.get("tag").and_then(Value::as_str).map(str::to_owned),
-            assets: value.get("assets").cloned().unwrap_or(Value::Null),
-        })
-    }
-
-    /// The pinned SHA-256 of `name`, in lower-case hex.
-    fn sha256(&self, name: &str) -> Result<String, String> {
-        let hash = self
-            .assets
-            .get(name)
-            .and_then(Value::as_str)
-            .ok_or_else(|| format!("{PIN} pins no {name}"))?;
-        if hash.len() != SHA256_HEX_LEN || !hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            return Err(format!("{PIN} pins an invalid SHA-256 for {name}"));
-        }
-        Ok(hash.to_ascii_lowercase())
-    }
-}
-
-/// Where the assets come from: a local folder if one is named, else the
-/// pinned release, which must have a tag.
-fn origin(pin: &Pin, local: Option<PathBuf>) -> Result<Origin, String> {
-    if let Some(folder) = local {
-        return Ok(Origin::Local(folder));
-    }
-    match &pin.tag {
-        Some(tag) => Ok(Origin::Release {
-            repository: pin.repository.clone(),
-            tag: tag.clone(),
-        }),
-        None => Err(format!(
-            "{PIN} names no AnkiQuest-Art release yet; set {LOCAL_DIR} to a folder with its assets"
-        )),
-    }
-}
-
-/// The bytes of asset `name`, checked against the pin.
-fn asset(pin: &Pin, origin: &Origin, name: &str) -> Result<Vec<u8>, String> {
-    let expected = pin.sha256(name)?;
-    let folder = match origin {
-        Origin::Local(folder) => folder.clone(),
-        Origin::Release { repository, tag } => {
-            let cache = cache()?;
-            let url = format!("https://github.com/{repository}/releases/download/{tag}/{name}");
-            download(&url, name, &expected, &cache)?;
-            cache
-        }
-    };
-    let path = match origin {
-        Origin::Local(_) => folder.join(name),
-        Origin::Release { .. } => folder.join(&expected),
-    };
-    let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    verify(name, &bytes, &expected)?;
-    Ok(bytes)
-}
-
-/// Fails unless `bytes` have the SHA-256 `expected`.
-fn verify(name: &str, bytes: &[u8], expected: &str) -> Result<(), String> {
-    let actual = hex(&Sha256::digest(bytes));
-    if actual != expected {
-        return Err(format!(
-            "{name}: SHA-256 {actual}, but {PIN} pins {expected}"
-        ));
-    }
-    Ok(())
-}
-
-/// Lower-case hex of `bytes`.
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-/// Whether `repository` is `AnkiQuest/<name>`, a name GitHub allows, so the
-/// pin can't point a download anywhere else.
-fn release_repository(repository: &str) -> bool {
-    let Some((owner, name)) = repository.split_once('/') else {
-        return false;
-    };
-    owner == OWNER
-        && !name.is_empty()
-        && !name.starts_with('.')
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
-}
-
-/// Downloads asset `name` from `url` into `cache` as `<sha256>`, unless a
-/// file with the right hash is already there.
-fn download(url: &str, name: &str, sha256: &str, cache: &Path) -> Result<(), String> {
-    let target = cache.join(sha256);
-    let cached = fs::read(&target).is_ok_and(|bytes| verify(name, &bytes, sha256).is_ok());
-    if cached {
-        return Ok(());
-    }
-    fs::create_dir_all(cache).map_err(|e| format!("{}: {e}", cache.display()))?;
-
-    // A partial download never takes the final name.
-    let partial = cache.join(format!("{sha256}.part"));
-    let status = Command::new("curl")
-        .args([
-            "--fail",
-            "--location",
-            "--silent",
-            "--show-error",
-            "--output",
-        ])
-        .arg(&partial)
-        .arg(url)
-        .status()
-        .map_err(|e| format!("curl: {e}"))?;
-    if !status.success() {
-        return Err(format!("{url}: download failed ({status})"));
-    }
-    let bytes = fs::read(&partial).map_err(|e| format!("{}: {e}", partial.display()))?;
-    verify(name, &bytes, sha256)?;
-    fs::rename(&partial, &target).map_err(|e| format!("{}: {e}", target.display()))
-}
-
-/// The download cache: `ANKIQUEST_ART_CACHE`, else `ankiquest-art` in the
-/// user's cache folder.
-fn cache() -> Result<PathBuf, String> {
-    if let Some(folder) = env::var_os(CACHE_DIR) {
-        return Ok(PathBuf::from(folder));
-    }
-    let base = env::var_os("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| env::var_os("LOCALAPPDATA").map(PathBuf::from))
-        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))
-        .ok_or(format!("no cache folder; set {CACHE_DIR}"))?;
-    Ok(base.join(CACHE_NAME))
-}
-
-/// Whether `name` is a picture the asset may hold: `art/<name>.png` or
-/// `<companion>_face.png`, nothing outside the add-on folder.
-fn picture(name: &str) -> bool {
-    let plain = |file: &str| {
-        file.ends_with(PNG)
-            && file
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'.')
-            && !file.starts_with('.')
-    };
-    match name.split_once('/') {
-        Some((folder, file)) => folder == POSES && plain(file),
-        None => name.ends_with(FACE_SUFFIX) && plain(name),
-    }
-}
-
 /// Writes the release's `poses.json` beside the code, where the add-on's
 /// `moods.py` reads the poses and their fallbacks from. The parse guards a
 /// wrongly pinned asset: `asset()` checks the SHA-256, not that it is JSON.
@@ -335,23 +160,9 @@ fn clear(addon: &Path) -> Result<(), String> {
 mod tests {
     use std::collections::BTreeMap;
 
-    use serde_json::json;
     use tempfile::TempDir;
 
     use super::*;
-
-    /// A pin of `assets` (name to bytes) under `tag`.
-    fn pin(tag: Option<&str>, assets: &[(&str, &[u8])]) -> Pin {
-        let hashes: serde_json::Map<String, Value> = assets
-            .iter()
-            .map(|(name, bytes)| ((*name).to_owned(), json!(hex(&Sha256::digest(bytes)))))
-            .collect();
-        Pin {
-            repository: DEFAULT_REPOSITORY.to_owned(),
-            tag: tag.map(str::to_owned),
-            assets: Value::Object(hashes),
-        }
-    }
 
     /// A release archive of `files`, the way Art's releases store them.
     fn release(files: &[(&str, &[u8])]) -> Vec<u8> {
@@ -416,106 +227,19 @@ mod tests {
     }
 
     #[test]
-    fn a_null_tag_needs_a_local_folder() {
-        let error = origin(&pin(None, &[]), None).unwrap_err();
-        assert!(error.contains(LOCAL_DIR), "{error}");
-        let local = PathBuf::from("assets");
-        assert_eq!(
-            Origin::Local(local.clone()),
-            origin(&pin(None, &[]), Some(local)).unwrap()
-        );
-        assert_eq!(
-            Origin::Release {
-                repository: DEFAULT_REPOSITORY.to_owned(),
-                tag: "art-1".to_owned()
-            },
-            origin(&pin(Some("art-1"), &[]), None).unwrap()
-        );
-    }
-
-    #[test]
-    fn the_pin_names_the_release_repository() {
-        let folder = TempDir::new().unwrap();
-        let path = folder.path().join(PIN);
-        let read = |text: &str| {
-            fs::write(&path, text).unwrap();
-            Pin::read(&path)
-        };
-
-        let old = read(r#"{"tag": "art-1"}"#).unwrap();
-        assert_eq!(DEFAULT_REPOSITORY, old.repository);
-        let moved = read(r#"{"repository": "AnkiQuest/ankiquest.github.io", "tag": "art-24"}"#);
-        assert_eq!("AnkiQuest/ankiquest.github.io", moved.unwrap().repository);
-
-        for repository in [
-            "Other/repo",
-            "AnkiQuest/",
-            "AnkiQuest/../x",
-            "AnkiQuest/a?b",
-            "AnkiQuest",
-        ] {
-            let error = read(&format!(r#"{{"repository": "{repository}"}}"#)).unwrap_err();
-            assert!(
-                error.contains("invalid repository"),
-                "{repository}: {error}"
-            );
-        }
-    }
-
-    #[test]
-    fn local_assets_are_checked_against_the_pin() {
-        let folder = TempDir::new().unwrap();
-        fs::write(folder.path().join(PICTURES), b"new").unwrap();
-        let local = Origin::Local(folder.path().to_path_buf());
-
-        let pinned = pin(None, &[(PICTURES, b"new")]);
-        assert_eq!(b"new".to_vec(), asset(&pinned, &local, PICTURES).unwrap());
-
-        let stale = pin(None, &[(PICTURES, b"old")]);
-        let error = asset(&stale, &local, PICTURES).unwrap_err();
-        assert!(error.contains("SHA-256"), "{error}");
-
-        let error = asset(&pin(None, &[]), &local, PICTURES).unwrap_err();
-        assert!(error.contains("pins no"), "{error}");
-    }
-
-    #[test]
-    fn a_cache_key_must_be_a_hex_digest() {
-        let mut pinned = pin(None, &[(PICTURES, b"new")]);
-        for value in ["1234".to_owned(), "g".repeat(SHA256_HEX_LEN)] {
-            pinned.assets[PICTURES] = json!(value);
-            let error = pinned.sha256(PICTURES).unwrap_err();
-            assert!(error.contains("invalid SHA-256"), "{error}");
-        }
-    }
-
-    #[test]
-    fn a_cached_asset_is_used_without_downloading() {
-        let cache = TempDir::new().unwrap();
-        let sha = hex(&Sha256::digest(b"cached"));
-        fs::write(cache.path().join(&sha), b"cached").unwrap();
-        download("https://invalid.test/", PICTURES, &sha, cache.path()).unwrap();
-    }
-
-    #[test]
     fn pictures_replace_the_previous_ones() {
-        let assets = TempDir::new().unwrap();
         let zip = release(&[
             ("aki_face.png", b"face"),
             ("art/aki_sad.png", b"sad"),
             (LICENCE, b"CC BY-SA 4.0"),
         ]);
-        fs::write(assets.path().join(PICTURES), &zip).unwrap();
         let addon = TempDir::new().unwrap();
         fs::create_dir(addon.path().join("art")).unwrap();
         fs::write(addon.path().join("art/aki_old.png"), b"old").unwrap();
         fs::write(addon.path().join("ankilope_face.png"), b"old").unwrap();
         fs::write(addon.path().join("share.py"), b"code").unwrap();
 
-        let pinned = pin(None, &[(PICTURES, &zip)]);
-        let origin = Origin::Local(assets.path().to_path_buf());
-        let bytes = asset(&pinned, &origin, PICTURES).unwrap();
-        unpack(&bytes, addon.path()).unwrap();
+        unpack(&zip, addon.path()).unwrap();
 
         // The top-level face is left out: the add-on reads `art/`.
         let expected: BTreeMap<String, Vec<u8>> = [

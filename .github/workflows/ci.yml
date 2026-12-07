@@ -69,10 +69,13 @@ jobs:
       - name: Install ankiquest-ci
         working-directory: ${{ runner.temp }}
         run: cargo install --locked --debug --git https://github.com/AnkiQuest/Dev --branch master --root . ankiquest-ci
-      - name: Stage the fixtures and companion pictures for the add-on tests
+      - name: Stage the fixtures, companion pictures and rules for the add-on tests
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           "$RUNNER_TEMP/bin/ankiquest-ci" server-data
           cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- art
+          cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- rules
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.9'
@@ -131,6 +134,15 @@ jobs:
           key: ankiquest-art-${{ hashFiles('ankiquest-art.json') }}
       - name: Fetch the companion pictures
         run: cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- art
+      # The heatmap and its tests run the shared rules' module from the
+      # newest AnkiQuest-Server rules release. Later packaging in this job
+      # (the real-Anki smoke) takes the same release.
+      - name: Fetch the rules module
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- rules
+          echo "ANKIQUEST_RULES_TAG=$(jq -r .tag addon/rules/release.json)" >> "$GITHUB_ENV"
       - name: Lint the add-on
         run: python -m pyflakes addon
       - name: Test the add-on and its real Anki APIs
@@ -218,11 +230,16 @@ jobs:
           key: ankiquest-art-${{ hashFiles('ankiquest-art.json') }}
       - name: Fetch the companion pictures
         run: cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- art
+      - name: Fetch the rules module
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- rules
       - name: Redraw the base with the installed renderer
         if: steps.renderer.outputs.changed == 'true'
         env:
           BASE: ${{ steps.baseline.outputs.base }}
           ANKIQUEST_SCREENSHOTS_DIR: ${{ runner.temp }}/redrawn-baseline
+          GITHUB_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
@@ -231,6 +248,9 @@ jobs:
           cd "$source"
           test "$(git rev-parse HEAD)" = "$BASE"
           CARGO_TARGET_DIR="$RUNNER_TEMP/base-target" cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- art
+          if [[ -f tools/package-addon/src/rules.rs ]]; then
+            CARGO_TARGET_DIR="$RUNNER_TEMP/base-target" cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- rules
+          fi
           python tests/draw_screenshots.py -v
 
           # Only the renderer changed between these two drawings of the base. Keep both for review.
@@ -340,7 +360,10 @@ jobs:
           cargo fmt --all --manifest-path "$PACKAGER" --check
           cargo clippy --workspace --locked --manifest-path "$PACKAGER" --all-targets -- -D warnings
           cargo test --locked --manifest-path "$PACKAGER"
+      # Both archives take the newest rules release.
       - name: Build the archive
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           cargo run --locked --manifest-path "$PACKAGER" -- --updates github --output ankiquest-24.11.ankiaddon
           cargo run --locked --manifest-path "$PACKAGER" -- --ankiweb --output ankiquest-ankiweb.ankiaddon
