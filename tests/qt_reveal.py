@@ -19,7 +19,7 @@ reveal_ui.tr = companion_ui.tr = share_ui.tr = lambda text: text
 Phase, Motion = reveal_ui.Phase, reveal_ui.Motion
 
 ROWS = json.loads((ADDON.parent / "tests/api-examples/notifications_companion.json").read_text("utf-8"))
-COW = moments._notice(next(row for row in ROWS if row.get("moment") == "companion:cow"))
+BLUMA = moments._notice(next(row for row in ROWS if row.get("moment") == "companion:bluma"))
 
 
 def texts(widget, kind):
@@ -43,7 +43,7 @@ class CompanionTab(unittest.TestCase):
         self.assertEqual("Choose who cheers you on.", tab.dialog.findChildren(QLabel)[len(tab.today.findChildren(QLabel))].text())
 
     def test_each_companion_shows_its_own_art(self):
-        on_fire = self.tab("cow", (moods.FIRE, 12))
+        on_fire = self.tab("bluma", (moods.FIRE, 12))
         self.assertEqual(["Bluma", "On fire: today counts for your 12-day streak."], texts(on_fire.today, QLabel))
 
     def test_no_companion_shows_no_mood(self):
@@ -56,7 +56,7 @@ class Reveal(unittest.TestCase):
     def setUp(self):
         self.chosen = []
 
-    def window(self, how=Motion.FULL, chosen="aki", item=COW, shared=True):
+    def window(self, how=Motion.FULL, chosen="aki", item=BLUMA, shared=True):
         def sharing(dialog, run, status):
             if not shared:
                 return None
@@ -83,7 +83,7 @@ class Reveal(unittest.TestCase):
             window.run_for(100)
         self.assertEqual([Phase.FALLING, Phase.BEAM, Phase.BURST], sorted(set(seen), key=seen.index))
         self.assertTrue(window.details.isVisible())
-        self.assertEqual(["Bluma joined you!", COW["body"]], texts(window.details, QLabel)[:2])
+        self.assertEqual(["Bluma joined you!", BLUMA["body"]], texts(window.details, QLabel)[:2])
         self.assertEqual(["Choose Bluma", "Share", "Later"], self.buttons(window))
         self.assertFalse(window.stage.grab().isNull())
 
@@ -116,7 +116,7 @@ class Reveal(unittest.TestCase):
         window = self.window()
         window._skip()
         window.choose.click()
-        self.assertEqual(["cow"], self.chosen)
+        self.assertEqual(["bluma"], self.chosen)
         self.assertEqual(Phase.CLOSED, window.reveal.phase)
 
     def test_later_closes_without_choosing(self):
@@ -134,7 +134,7 @@ class Reveal(unittest.TestCase):
         self.assertEqual(Phase.CLOSED, window.reveal.phase)
 
     def test_only_what_applies_is_offered(self):
-        window = self.window(chosen="cow", shared=False)
+        window = self.window(chosen="bluma", shared=False)
         window._skip()
         self.assertEqual(["Later"], self.buttons(window))
 
