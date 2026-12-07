@@ -30,7 +30,7 @@ jobs:
       code: ${{ steps.changed.outputs.code }}
     steps:
       - id: changed
-        uses: AnkiQuest/Dev/.github/actions/code-changed@master
+        uses: AnkiQuest/Infra/.github/actions/code-changed@master
         with:
           docs: |
             *.md

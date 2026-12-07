@@ -93,12 +93,12 @@ The add-on tests run against AnkiQuest-Server `master`. They read:
   clients test against.
 - `tests/api-examples/*.json`: Server's `docs/api/examples/`.
 
-Neither is committed. AnkiQuest/Dev's `ankiquest-ci` copies them from a
+Neither is committed. AnkiQuest/Infra's `ankiquest-ci` copies them from a
 shallow, sparse clone of `master`. Both Desktop jobs do this before the
 tests:
 
 ```sh
-cargo install --locked --git https://github.com/AnkiQuest/Dev ankiquest-ci
+cargo install --locked --git https://github.com/AnkiQuest/Infra ankiquest-ci
 ankiquest-ci server-data
 ```
 
