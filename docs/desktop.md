@@ -119,7 +119,7 @@ The add-on's pictures (`addon/art/<name>.png`, faces included) and
 Anki-tan's licence for hers
 (`addon/art/LICENSE-Anki-tan.md`) are not committed. They come from the
 `addon-art.zip` asset of the [AnkiQuest-Art](https://github.com/AnkiQuest/AnkiQuest-Art)
-release that `ankiquest-art.json` pins, with its SHA-256. AnkiQuest-Sync
+release that `ankiquest-art.json` pins, with its SHA-256. AnkiQuest/Infra
 updates the pin when Art publishes a release; don't edit it by hand.
 
 The packager unpacks the pictures and the licence into `addon/` before
