@@ -263,6 +263,7 @@ _DECK_CHOICES = (
     ("nudges", "Nudge me when a place, my best day or the next level is within reach", "notify"),
     ("celebrations", "Celebrate achievements, streak milestones and personal bests", "notify"),
     ("global_leaderboard", "Show me on the global leaderboard", "sharing"),
+    ("global_circle", "Show friends and groups on Global", "sharing"),
 )
 
 

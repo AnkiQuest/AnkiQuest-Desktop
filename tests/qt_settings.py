@@ -166,6 +166,24 @@ class Settings(unittest.TestCase):
         self.assertEqual(self.config["user"], self.open(edit)["user"])
         self.assertEqual([("/api/decks/sam", {"global_leaderboard": False})], self.posts)
 
+    def test_friends_on_the_global_board_is_a_switch_when_the_server_has_it(self):
+        label = "Show friends and groups on Global"
+
+        def absent(dialog):
+            self.assertFalse(self.checkbox(dialog, label).isVisible())
+            dialog.reject()
+
+        self.open(absent)
+        self.decks["global_circle"] = True
+
+        def edit(dialog):
+            self.assertTrue(self.checkbox(dialog, label).isChecked())
+            self.checkbox(dialog, label).setChecked(False)
+            self.button(dialog, "Save").click()
+
+        self.open(edit)
+        self.assertEqual([("/api/decks/sam", {"global_circle": False})], self.posts)
+
     def test_an_older_server_hides_the_global_switch_and_gets_no_new_field(self):
         self.decks.pop("global_leaderboard")
 
