@@ -6,11 +6,7 @@ from enum import Enum
 from urllib.parse import unquote
 
 from . import share, social_data
-from .client import Outdated
 
-_FEATURE = "share_moments"
-_PLACE_FEATURE = "share_place"
-_REFERENCE_FEATURES = {"place": _PLACE_FEATURE, "notification": "share_notification", "deck": "share_deck_moment"}
 _MAX_NOTE = 140
 _MAX_RECENT = 20
 _RECENT = "ankiquestRecentShares"
@@ -103,13 +99,6 @@ def _moment(win):
     return None
 
 
-def _supported(win, features):
-    """New reference kinds stay off until this server advertises them."""
-    moment = _moment(win)
-    return (_FEATURE in features and moment is not None
-            and all(kind not in moment or feature in features for kind, feature in _REFERENCE_FEATURES.items()))
-
-
 def _send(api, win, choice, note):
     moment, audience = _moment(win), _audience(choice)
     if moment is None or audience is None:
@@ -124,7 +113,6 @@ def _send(api, win, choice, note):
 def _retract(api, sent):
     if not isinstance(sent._until, int) or isinstance(sent._until, bool):
         raise ValueError("This send has no Undo receipt.")
-    # Old servers ignore this selector; a stale capability cache must not broaden Undo.
     path = "/api/share/%s/%d?until=%d" % (api.user, sent._win, sent._until)
     return int(api._request(path, method="DELETE")["retracted"])
 
@@ -148,6 +136,4 @@ def _load(api, win, recent):
     """The friends and groups to send `win` to; None for a win with no server reference."""
     if _moment(win) is None:
         return None
-    if not _supported(win, api.capabilities()):
-        raise Outdated()
     return _targets(social_data._people(api), unquote(api.user), recent)

@@ -204,7 +204,7 @@ class Settings(unittest.TestCase):
         self.assertEqual(account, {key: values[key] for key in account})
         self.assertEqual([], self.posts)
 
-    def test_two_factor_opens_the_website_and_hides_without_a_server_for_it(self):
+    def test_two_factor_opens_the_website(self):
         opened = []
 
         def press(dialog):
@@ -214,12 +214,6 @@ class Settings(unittest.TestCase):
 
         self.open(press, on_two_factor=opened.append)
         self.assertEqual(["https://example.test"], opened)
-
-        def absent(dialog):
-            self.assertNotIn("Two-factor authentication…", [button.text() for button in dialog.findChildren(QPushButton)])
-            dialog.reject()
-
-        self.open(absent)
 
     def test_sign_in_asks_for_the_code_when_the_server_wants_one(self):
         sent, errors = [], []

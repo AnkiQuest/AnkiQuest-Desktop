@@ -312,7 +312,7 @@ def settings_dialog(
         manage.setVisible(signed_in)
         account_layout.addWidget(manage)
 
-    # Two-factor is set up on the website; offered only for a server that has it.
+    # Two-factor is set up on the website.
     if on_two_factor is not None and signed_in:
         two_factor = QPushButton(tr("Two-factor authentication…"))
         two_factor.clicked.connect(lambda: on_two_factor(signed_server))

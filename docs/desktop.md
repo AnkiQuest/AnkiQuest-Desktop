@@ -60,8 +60,8 @@ the four files listed in `tests/anki-24.11-sources.sha256`.
   interactive Anki session.
 - Recorded server responses in `test_desktop_contract.py`, plus the activity,
   board and social fixture tests. These exercise profile/upload day verdicts,
-  rank/share words, every board shape, notifications, activity, goals, decks,
-  capabilities and conquered-card actions. `wins.json` cross-checks the win
+  rank/share words, every board shape, notifications, activity, goals, decks
+  and conquered-card actions. `wins.json` cross-checks the win
   IDs used by notification shares and card-image URLs; desktop does not list
   `/api/wins` itself. The recordings come from AnkiQuest-Server master (see
   [Server data](#server-data)), where the server regenerates and verifies

@@ -46,14 +46,10 @@ def rows_to_reviews(rows):
     ]
 
 
-# The capability of a server that offers two-factor authentication.
-TWO_FACTOR = "two_factor"
-
-
 class SecondFactor(Enum):
     """Where a password sign-in stands with two-factor authentication, as its refusal says."""
 
-    # Not about a second factor: a wrong password, or a server without two-factor.
+    # Not about a second factor: a wrong password.
     NONE = "none"
     # The password is right and the account wants a code; none was sent.
     ASKED = "asked"
@@ -93,16 +89,9 @@ def second_factor_text(error):
 OUTDATED = "Update your AnkiQuest server"
 
 
-class Outdated(Exception):
-    """The server lacks an endpoint or feature this add-on needs."""
-
-    def __init__(self):
-        super().__init__(OUTDATED)
-
-
 def outdated(error):
-    """Whether `error` means the server is older than this add-on: Outdated, or a 404 from an endpoint."""
-    return isinstance(error, Outdated) or getattr(error, "status", None) == HTTPStatus.NOT_FOUND
+    """Whether `error` means the server is older than this add-on: a 404 from an endpoint."""
+    return getattr(error, "status", None) == HTTPStatus.NOT_FOUND
 
 
 class InsecureServer(ValueError):
@@ -177,7 +166,7 @@ def sign_in(base, user, password, device, code=None):
     """Trades an account's password for a token for this device. The password is not kept.
 
     `code` is the two-factor code or a recovery code. Send it only after the server asked for
-    one (`SecondFactor.ASKED`): servers without two-factor refuse fields they do not know."""
+    one (`SecondFactor.ASKED`)."""
     body = {"user": user, "password": password, "device": device}
     code = (code or "").strip()
     if code:
@@ -235,10 +224,6 @@ class Client:
             headers["Authorization"] = "Bearer " + self.token
         return request_json(self.base + path, body, headers, method=method)
 
-    def capabilities(self):
-        """The features this server names at /api/capabilities."""
-        return self.server_info()[0]
-
     def server_info(self):
         """The features this server names at /api/capabilities and its `public_url`, the main
         address, when it names one (else None)."""
@@ -266,7 +251,7 @@ class Client:
         return self._request("/api/devices/" + self.user)
 
     def sign_in_methods(self):
-        """How this player signs in: `sign_in` (absent from older servers), `password`, `providers`."""
+        """How this player signs in: `sign_in`, `password`, `providers`."""
         return self._request("/api/sign-in/" + self.user)
 
     def set_password(self, password):

@@ -162,7 +162,7 @@ class GoalTests(unittest.TestCase):
         self.assertEqual(15, found.streak_minutes)
         self.assertEqual(5, goals.status(goals.Load(5, 3, 2, 0, 0), goals.Plan("off", None, 1, True), 9, None, 5)[0].streak_minutes)
 
-    def test_each_celebration_shows_once_a_day(self):
+    def test_the_streak_celebration_shows_once_a_day(self):
         chosen = backlog_plan(30, since=1000)
         stored, shown = None, None
 
@@ -177,19 +177,18 @@ class GoalTests(unittest.TestCase):
         self.assertIsNone(claim(goals.Load(5, 3, 2, 17, 0)))
         self.assertEqual(goals.MINIMUM, claim(goals.Load(5, 8, 6, 12, 0)))
         self.assertIsNone(claim(goals.Load(5, 9, 7, 11, 0)))
-        self.assertEqual(goals.GOAL, claim(goals.Load(5, 20, 15, 0, 0)))
+        self.assertIsNone(claim(goals.Load(5, 20, 15, 0, 0)), "the server celebrates the goal")
         self.assertIsNone(claim(goals.Load(5, 21, 16, 0, 0)))
         claim(goals.Load(6, 0, 0, 5, 0))
-        self.assertEqual(goals.BOTH, claim(goals.Load(6, 5, 6, 0, 0)))
+        self.assertEqual(goals.MINIMUM, claim(goals.Load(6, 5, 6, 0, 0)))
 
-    def test_a_server_with_wins_celebrates_the_goal_instead(self):
+    def test_the_server_celebrates_the_goal_instead(self):
         status = goals.Status(5, 9, 0, 20, "backlog", goals.Goal(20, 4, 1, 4), None, False, verdict(True, streak_minutes=0))
         self.assertTrue(status.minimum_done and status.goal_done)
-        earned, stored = goals.claim(status, None, server_goal=True)
+        earned, stored = goals.claim(status, None)
         self.assertEqual(goals.MINIMUM, earned)
-        self.assertNotIn("Next up", goals.celebration_text(earned, status))
-        self.assertIsNone(goals.claim(status, stored, server_goal=True)[0])
-        self.assertEqual(goals.BOTH, goals.claim(status, None)[0], "the fallback for older servers")
+        self.assertNotIn("Next up", goals.celebration_text(status))
+        self.assertIsNone(goals.claim(status, stored)[0])
 
     def test_a_reached_backlog_goal_is_reported_once_a_day(self):
         done = goals.Status(5, 9, 0, 20, "backlog", goals.Goal(20, 4, 1, 4), None, False)
@@ -225,9 +224,8 @@ class GoalTests(unittest.TestCase):
         self.assertEqual("4 of 50 cards", goals.progress_text(status))
         self.assertEqual("Any review today keeps your streak going.", goals.minimum_text(status._replace(streak_minutes=0, studied_cards=0)))
         done = status._replace(minutes=10)
-        self.assertEqual("Streak secured! 🔥", goals.celebration_title(goals.MINIMUM))
-        self.assertIn("Next up, your daily goal: 4 of 50 cards so far.", goals.celebration_text(goals.MINIMUM, done))
-        self.assertNotIn("Next up", goals.celebration_text(goals.MINIMUM, done._replace(goal=None)))
+        self.assertIn("Next up, your daily goal: 4 of 50 cards so far.", goals.celebration_text(done))
+        self.assertNotIn("Next up", goals.celebration_text(done._replace(goal=None)))
         self.assertEqual("12 of 12 minutes", goals.progress_text(status._replace(mode="minutes", minutes=30, goal=goals.Goal(12, 0, 0, None))))
         spanish = lambda value: language.tr(value, "es")
         self.assertEqual("4 de 50 tarjetas", goals.progress_text(status, spanish))
@@ -973,22 +971,13 @@ class HomeTests(unittest.TestCase):
         self.assertTrue(goal.minimum_done and goal.minimum_waiting)
         self.assertEqual(5, goal.minimum_minutes)
 
-    def test_the_goal_popup_is_left_to_a_server_with_wins(self):
+    def test_the_goal_popup_is_left_to_the_server(self):
         self.remember("cards", 1)
         self.served_today()
-        self.api.server_info = Mock(return_value=(frozenset({"wins"}), None))
         self.session(2)
         item = self.addon._moments._card._items[0]
         self.assertEqual("Streak minimum reached — syncing", item["title"])
         self.assertNotIn("goal", item["body"].lower())
-        self.api.server_info.assert_called_once_with()
-
-    def test_an_older_server_without_wins_keeps_the_goal_popup(self):
-        self.remember("cards", 1)
-        self.api.server_info = Mock(return_value=(frozenset(), None))
-        self.home.load_capabilities(self.api)
-        self.session(2)
-        self.assertEqual("Daily goal reached! 🎉", self.addon._moments._card._items[0]["title"])
 
     def moving_to(self, main, works=True):
         """Loads capabilities naming `main`, with the token working there when `works`."""

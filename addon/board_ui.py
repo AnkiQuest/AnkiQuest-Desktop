@@ -149,7 +149,7 @@ class _Window:
                 self._scopes.addItem(tr(title) if key in ("friends", "global") else title, key)
             self._scopes.setCurrentIndex(self._scopes.findData(self._query.scope))
             self._scopes.blockSignals(False)
-            self._tabs.setTabVisible(2, self._board.can_hide)
+            self._tabs.setTabVisible(2, True)
             table = self._tables["board"]
             now_ms = int(time.time() * 1000)
             for place, entry, mine in board_data._rows(self._board, self._api.name):
@@ -258,7 +258,7 @@ class _Window:
         table = self._tables["hidden" if hidden else "board"]
         item = table.currentItem()
         row = item.data(0 if hidden else 1, Qt.ItemDataRole.UserRole) if item else None
-        allowed = self._board is not None and row is not None and self._board.can_hide
+        allowed = self._board is not None and row is not None
         if allowed and not hidden:
             allowed = self._tabs.currentIndex() == 0 and board_data._can_hide(self._board, row, self._api.name)
         self._hide.setText(tr("Show again") if hidden else tr("Hide for me"))
