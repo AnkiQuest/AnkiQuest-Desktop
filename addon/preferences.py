@@ -151,7 +151,8 @@ def section(dialog, groups, mw, api, upload_status=None, on_saved=None, on_compa
     if not api.configured:
         return None
     freeze = QCheckBox(tr("Streak protection"))
-    freeze_help = _note(tr("Finish all three daily quests to earn one freeze per Anki day, up to 3. One is used automatically for each ended day without reviews."))
+    freeze_help = _note(tr("Finish all three daily quests to earn one freeze per Anki day, up to 3. One is used automatically for each ended day without reviews.")
+                        + " " + tr("Turning this off removes freezes from your whole history, so the days they kept count as missed. Turning it back on restores them."))
     alerts = QCheckBox(tr("Receive deck completion notifications"))
     people_title = QLabel("<b>%s</b>" % html.escape(tr("Unsubscribe from specific people")))
     people = {}
