@@ -89,9 +89,9 @@ class Thresholds(unittest.TestCase):
         limits = debug.thresholds({"debug_thresholds": {"hopeful_reviews": 3}})
         self.assertEqual(3, limits["hopeful_reviews"])
         # Below the moved count the day stays before hopeful, in every state.
-        self.assertEqual(moods.ASLEEP, moods.streak_mood(moods.SHORT, 2, moods.Stage.STARTED, 0, moods.History(), moods.Goal.OPEN, limits))
+        self.assertEqual(moods.SAD, moods.streak_mood(moods.SHORT, 2, moods.Stage.STARTED, 0, moods.History(), moods.Goal.OPEN, limits))
         self.assertEqual(moods.SAD, moods.streak_mood(moods.SHORT, 2, moods.Stage.HALF, 2, moods.History(), moods.Goal.OPEN, limits))
-        self.assertEqual(moods.ASLEEP, moods.streak_mood(moods.SHORT, 2, moods.Stage.THREE_QUARTERS, 0, moods.History(), moods.Goal.OPEN, limits))
+        self.assertEqual(moods.SAD, moods.streak_mood(moods.SHORT, 2, moods.Stage.THREE_QUARTERS, 0, moods.History(), moods.Goal.OPEN, limits))
         # Reaching it counts as half way to the minimum, whatever the clock says.
         self.assertEqual(moods.HOPEFUL, moods.streak_mood(moods.SHORT, 3, moods.Stage.STARTED, 0, moods.History(), moods.Goal.OPEN, limits))
         self.assertEqual(moods.HOPEFUL, moods.streak_mood(moods.SHORT, 3, moods.Stage.QUARTER, 2, moods.History(), moods.Goal.OPEN, limits))
@@ -131,7 +131,7 @@ class Thresholds(unittest.TestCase):
             history = moods.History(freezes=1, day_left_ms=minutes * moods.MINUTE_MS)
             self.assertEqual(expected, moods.streak_mood(moods.PENDING, 0, moods.Stage.STARTED, 2, history,
                                                         moods.Goal.OPEN, limits))
-        for days, expected in ((3, moods.ASLEEP), (4, moods.NEGLECTED), (8, moods.ABANDONED), (31, moods.DEAD)):
+        for days, expected in ((3, moods.SAD), (4, moods.NEGLECTED), (8, moods.ABANDONED), (31, moods.DEAD)):
             history = moods.History(days_away=days)
             self.assertEqual(expected, moods.streak_mood(moods.PENDING, 0, moods.Stage.STARTED, 0, history,
                                                         moods.Goal.OPEN, limits))

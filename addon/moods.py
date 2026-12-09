@@ -50,8 +50,10 @@ MOOD_FREEZE = "freeze"
 FROZEN_1, FROZEN_2, FROZEN_3 = "frozen_1", "frozen_2", "frozen_3"
 THAWING, HOPEFUL, ALMOST, FIRE = "thawing", "hopeful", "almost", "fire"
 NEGLECTED, ABANDONED, DEAD = "neglected", "abandoned", "dead"
+# A streak that ended with yesterday.
+LOST = "lost"
 STREAK_MOODS = (MOOD_UNKNOWN, ASLEEP, SAD, MOOD_FREEZE, FROZEN_1, FROZEN_2, FROZEN_3, THAWING, HOPEFUL, ALMOST, FIRE,
-                NEGLECTED, ABANDONED, DEAD)
+                NEGLECTED, ABANDONED, DEAD, LOST)
 
 MINUTE_MS = 60_000
 _PERCENT = 100
@@ -87,9 +89,13 @@ MOOD_LINES = {
     NEGLECTED: "Your companion has been waiting a few days.",
     ABANDONED: "Your companion has been waiting a week or more.",
     DEAD: "Your companion has been waiting a month or more.",
+    LOST: "Hurt: your streak ended yesterday. Study today to start a new one.",
 }
 
 NIGHT_LINE = "Asleep: your %d-day streak wakes up with you."
+
+# Sad by day without a streak: nothing is waiting but the first card.
+SAD_NO_STREAK_LINE = "Sad: study a card to start a streak."
 
 # A counted day's pose by heat: the first streak length each pose starts at, hottest first.
 HEAT = (("legend_days", "aki_streak_legend"), ("blazing_days", "aki_streak_blazing"), ("hot_days", "aki_streak_hot"))
@@ -114,6 +120,7 @@ _FLAMES = {
     NEGLECTED: Flame.NONE,
     ABANDONED: Flame.NONE,
     DEAD: Flame.NONE,
+    LOST: Flame.NONE,
     SAD: Flame.UNLIT,
     HOPEFUL: Flame.UNLIT,
     ALMOST: Flame.UNLIT,
@@ -197,10 +204,12 @@ class Studied(Enum):
 
 @dataclass(frozen=True)
 class History:
-    """The frozen run, days away and freeze supply for the study day being shown."""
+    """The frozen run, days away, whether a streak ended with yesterday and the freeze supply for
+    the study day being shown."""
 
     frozen_days: int = 0
     days_away: int = 0
+    streak_lost: bool = False
     freezes: int = 0
     day_left_ms: Optional[int] = None
 
@@ -336,6 +345,7 @@ _MOOD_POSE_NAMES = {
     THAWING: "frozen",
     HOPEFUL: "hopeful",
     ALMOST: "hopeful",
+    LOST: "hurt",
 }
 
 # Aki's art for each pose she has, as the phone's AnkiquestCompanion maps them. She has no frozen 2
@@ -423,7 +433,7 @@ def mood(chosen, decks_due, focus_due, profile, now_ms):
     `decks_due` lists every deck's due count, `focus_due` is the next deck's.
     """
     # A streak waiting for today, or kept by a freeze, comes before anything about the decks.
-    if chosen == SAD:
+    if chosen == SAD and _streak(profile) > 0:
         return WAITING
     if chosen in _FREEZE_MOODS:
         return FREEZE
@@ -443,6 +453,7 @@ def mood(chosen, decks_due, focus_due, profile, now_ms):
 # freeze shows the frozen level.
 _THAWING_MOODS = {Stage.QUARTER: THAWING, Stage.HALF: HOPEFUL, Stage.THREE_QUARTERS: ALMOST}
 _STREAK_MOODS = {Stage.STARTED: SAD, Stage.QUARTER: SAD, Stage.HALF: HOPEFUL, Stage.THREE_QUARTERS: ALMOST}
+_LOST_MOODS = {Stage.STARTED: LOST, Stage.QUARTER: LOST, Stage.HALF: HOPEFUL, Stage.THREE_QUARTERS: ALMOST}
 
 
 def streak_mood(state, reviews, stage, streak, history, goal, thresholds=None, *, night=None):
@@ -466,25 +477,37 @@ def streak_mood(state, reviews, stage, streak, history, goal, thresholds=None, *
     if history.frozen_days > 0 or state == PROTECTED:
         return _THAWING_MOODS.get(stage) or (_frozen(history.frozen_days, limits) if history.frozen_days else MOOD_FREEZE)
 
-    # Days away apply only before the first review and without a streak.
     if streak == 0:
-        if reviews == 0:
-            return next((mood for name, mood in _AWAY_LEVELS if history.days_away >= limits[name]), ASLEEP)
-        if reviews < limits["hopeful_reviews"]:
-            return ASLEEP
-        return ALMOST if stage == Stage.THREE_QUARTERS else HOPEFUL
+        return _no_streak(state, reviews, stage, history, limits, night)
     if (reviews == 0 and history.freezes > 0 and history.day_left_ms is not None
             and 0 < history.day_left_ms <= limits["freeze_window_minutes"] * MINUTE_MS):
         return MOOD_FREEZE
     return _STREAK_MOODS[stage]
 
 
+def _no_streak(state, reviews, stage, history, limits, night):
+    """The mood without a streak: days away before the first review, then the streak that ended
+    with yesterday, then asleep at night and sad by day."""
+    if reviews == 0:
+        away = next((mood for name, mood in _AWAY_LEVELS if history.days_away >= limits[name]), None)
+        if away is not None:
+            return away
+    if history.streak_lost:
+        return _LOST_MOODS[stage]
+    if reviews < limits["hopeful_reviews"]:
+        return ASLEEP if _night_window(state, night) else SAD
+    return ALMOST if stage == Stage.THREE_QUARTERS else HOPEFUL
+
+
+def _night_window(state, night):
+    """Whether no review has come yet and now is in the night window."""
+    return night is not None and state == PENDING and night.window()
+
+
 def _sleeps(state, streak, night):
     """Whether the night rule puts a comfortable companion to sleep: no review yet, in the night
     window, the streak alive and yesterday counted."""
-    if night is None or state != PENDING:
-        return False
-    return streak > 0 and night.yesterday == Yesterday.COUNTED and night.window()
+    return streak > 0 and _night_window(state, night) and night.yesterday == Yesterday.COUNTED
 
 
 def _hopeful_stage(reviews, stage, hopeful):
@@ -529,9 +552,12 @@ def streak_pose(chosen, streak, thresholds=None):
 
 
 def flame(chosen, streak=0):
-    """The flame beside the streak number for a streak mood; asleep with a streak is the night's."""
+    """The flame beside the streak number for a streak mood; asleep with a streak is the night's,
+    and sad without a streak has none."""
     if chosen == ASLEEP and streak > 0:
         return NIGHT_FLAME
+    if chosen == SAD and streak == 0:
+        return Flame.NONE
     return _FLAMES[chosen]
 
 
@@ -558,6 +584,20 @@ def away_run(heatmap, studied=Studied.NEVER):
             return 0
         days += 1
     return days if studied is Studied.EVER else 0
+
+
+def streak_lost(heatmap):
+    """Whether a streak ended with yesterday in a profile's heatmap, whose last cell is today:
+    yesterday was neither met nor frozen, and the day before it was."""
+    before = (heatmap or [])[:-1]
+    if len(before) < 2:
+        return False
+    return not _kept(before[-1]) and _kept(before[-2])
+
+
+def _kept(cell):
+    """Whether a heatmap day kept the streak: met, or frozen."""
+    return isinstance(cell, dict) and (cell.get("frozen") is True or cell.get("state") == "met")
 
 
 def yesterday(heatmap):
@@ -606,7 +646,7 @@ def today_mood(view, goal, thresholds=None, *, now_ms=None, night=None):
     ends = view.get("day_ends_at")
     day_left = ends - now_ms if ends and now_ms is not None else None
     freezes = int(view.get("stored_freezes") or 0) if view.get("freezes_enabled") else 0
-    history = History(frozen_run(heatmap), away_run(heatmap, Studied.of(view)), freezes, day_left)
+    history = History(frozen_run(heatmap), away_run(heatmap, Studied.of(view)), streak_lost(heatmap), freezes, day_left)
     return streak_mood(day_state(view), _reviews_today(view), _stage(view), _streak(view), history, goal, thresholds, night=night)
 
 
@@ -640,7 +680,11 @@ def forced_pose(companion, name):
 
 def mood_line(chosen, streak):
     """The companion tab's line for a mood, untranslated, and the values for its `%d`."""
-    text = NIGHT_LINE if chosen == ASLEEP and streak > 0 else MOOD_LINES[chosen]
+    text = MOOD_LINES[chosen]
+    if chosen == ASLEEP and streak > 0:
+        text = NIGHT_LINE
+    if chosen == SAD and streak == 0:
+        text = SAD_NO_STREAK_LINE
     if "%d" not in text:
         return text, ()
 

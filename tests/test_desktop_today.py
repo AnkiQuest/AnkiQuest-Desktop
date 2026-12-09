@@ -373,7 +373,9 @@ class MoodTests(unittest.TestCase):
 
     def test_moods_follow_the_phone(self):
         self.assertEqual(moods.FREEZE, moods.mood(moods.FROZEN_1, [5], 5, self.profile("protected", 0), self.now))
-        self.assertEqual(moods.WAITING, moods.mood(moods.SAD, [5], 5, self.profile("pending", 0), self.now))
+        waiting = dict(self.profile("pending", 0), streak=3)
+        self.assertEqual(moods.WAITING, moods.mood(moods.SAD, [5], 5, waiting, self.now))
+        self.assertEqual(moods.REVIEW, moods.mood(moods.SAD, [5], 5, self.profile("pending", 0), self.now))
         self.assertEqual(moods.CELEBRATE, moods.mood(moods.FIRE, [0, 0], 0, self.profile("studied", 4), self.now))
         self.assertEqual(moods.REVIEW, moods.mood(moods.FIRE, [3, 0], 3, self.profile("studied", 4), self.now))
         self.assertEqual(moods.STREAK, moods.mood(moods.FIRE, [], 0, self.profile("studied", 4), self.now))
