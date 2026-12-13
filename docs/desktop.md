@@ -98,12 +98,12 @@ The add-on tests run against AnkiQuest-Server `master`. They read:
   clients test against.
 - `tests/api-examples/*.json`: Server's `docs/api/examples/`.
 
-Neither is committed. AnkiQuest/Dev's `ankiquest-ci` copies them from a
+Neither is committed. AnkiQuest/Infra's `ankiquest-ci` copies them from a
 shallow, sparse clone of `master`. Both Desktop jobs do this before the
 tests:
 
 ```sh
-cargo install --locked --git https://github.com/AnkiQuest/Dev ankiquest-ci
+cargo install --locked --git https://github.com/AnkiQuest/Infra ankiquest-ci
 ankiquest-ci server-data
 ```
 
@@ -124,7 +124,7 @@ The add-on's pictures (`addon/art/<name>.png`, faces included) and
 Anki-tan's licence for hers
 (`addon/art/LICENSE-Anki-tan.md`) are not committed. They come from the
 `addon-art.zip` asset of the [AnkiQuest-Art](https://github.com/AnkiQuest/AnkiQuest-Art)
-release that `ankiquest-art.json` pins, with its SHA-256. AnkiQuest-Sync
+release that `ankiquest-art.json` pins, with its SHA-256. AnkiQuest/Infra
 updates the pin when Art publishes a release; don't edit it by hand.
 
 The packager unpacks the pictures and the licence into `addon/` before

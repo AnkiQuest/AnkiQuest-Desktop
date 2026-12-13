@@ -28,6 +28,7 @@ from .language import tr
 from .share import face_path
 from .today_ui import settings_section
 from . import companion_art, help_ui, mood_debug_ui, optimize_reminder_ui, reminders_ui, settings_sync, updates
+from .profile_choice import Profile
 
 # Anki-tan's CC BY-SA 4.0 licence asks for this credit; Android shows the same on its About screen.
 ANKI_TAN_URL = "https://shigeyukey.github.io/shige-addons-wiki/Anki-tan.html"
@@ -118,6 +119,12 @@ def account_dialog(parent, url, on_submit, companion="aki", dismiss=None):
         widget.hide()
     new = QCheckBox(tr("Create a new account"))
     layout.addWidget(new)
+    public = QCheckBox(tr("Public profile"))
+    public.setObjectName("ankiquest_sign_in_public")
+    layout.addWidget(public)
+    public_hint = QLabel(tr("Anyone can open your profile and you are listed on the global leaderboard."))
+    public_hint.setWordWrap(True)
+    layout.addWidget(public_hint)
     hint = QLabel(tr("Usernames use lowercase letters, numbers, - and _. Passwords need at least 10 characters."))
     hint.setWordWrap(True)
     layout.addWidget(hint)
@@ -138,7 +145,7 @@ def account_dialog(parent, url, on_submit, companion="aki", dismiss=None):
 
     def toggle():
         creating = new.isChecked()
-        for widget in (display_label, display, hint):
+        for widget in (display_label, display, hint, public, public_hint):
             widget.setVisible(creating)
         submit.setText(tr("Create account") if creating else tr("Sign in"))
 
@@ -178,6 +185,7 @@ def account_dialog(parent, url, on_submit, companion="aki", dismiss=None):
             "display": display.text().strip(),
             "new": new.isChecked(),
             "code": code.text().strip() if code.isVisibleTo(dialog) else "",
+            "profile": Profile.PUBLIC if public.isChecked() else Profile.PRIVATE,
         }
         if not values["url"] or not values["user"] or not values["password"]:
             status.setText(tr("Fill in the server, username and password."))
@@ -190,6 +198,25 @@ def account_dialog(parent, url, on_submit, companion="aki", dismiss=None):
     if not dialog.exec():
         return None
     return result
+
+
+def ask_profile_retry(parent):
+    """Tells the player the server did not take the new account's "Public profile" answer.
+    True when they want to send it again now."""
+    from aqt.qt import QMessageBox
+    box = QMessageBox(parent)
+    box.setWindowTitle("AnkiQuest")
+    box.setText(tr(
+        "Your account was created, but the server did not save your Public profile choice. "
+        "Until it does, your profile may not be set the way you chose. "
+        "AnkiQuest tries again each time it connects."
+    ))
+    retry = box.addButton(tr("Try again"), QMessageBox.ButtonRole.AcceptRole)
+    later = box.addButton(tr("Later"), QMessageBox.ButtonRole.RejectRole)
+    box.setDefaultButton(retry)
+    box.setEscapeButton(later)
+    box.exec()
+    return box.clickedButton() is retry
 
 
 def _credit():
