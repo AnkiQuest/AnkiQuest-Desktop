@@ -33,6 +33,8 @@ AKI_MOOD_POSES = {
     moods.THAWING: "aki_frozen",
     moods.HOPEFUL: "aki_hopeful",
     moods.ALMOST: "aki_hopeful",
+    # No companion's hurt art ships in the add-on yet: it falls back to sad.
+    moods.LOST: "aki_sad",
 }
 
 
@@ -57,7 +59,8 @@ class StreakMoods(unittest.TestCase):
                 today = case["today"]
                 goal = moods.Goal.REACHED if today["goal_reached"] else moods.Goal.OPEN
                 stage = moods.Stage.of(today["time_ms"], today["streak_minutes"])
-                history = moods.History(today["frozen_days"], today["days_away"], today["freezes"], today["day_left_ms"])
+                history = moods.History(today["frozen_days"], today["days_away"], today["streak_lost"], today["freezes"],
+                                        today["day_left_ms"])
                 found = moods.streak_mood(today["state"], today["reviews"], stage, today["streak"], history, goal, night=night(case))
                 self.assertEqual(case["expected"]["mood"], found)
                 pose = moods.pose_art(moods.AKI_POSES, case["expected"]["pose"])
@@ -70,7 +73,7 @@ class StreakMoods(unittest.TestCase):
         self.assertTrue(cases)
         for case in cases:
             with self.subTest(case=case["name"]):
-                profile = {"today": {"reviews": case["reviews"]}}
+                profile = {"streak": case["streak"], "today": {"reviews": case["reviews"]}}
                 found = moods.mood(case["mood"], case["decks_due"], case["focus_due"], profile, 0)
                 self.assertEqual(case["expected"], found)
 
@@ -127,8 +130,29 @@ class StreakMoods(unittest.TestCase):
     def test_asleep_at_night_with_a_streak_has_its_own_flame_and_line(self):
         self.assertEqual(moods.Flame.UNLIT, moods.flame(moods.ASLEEP, 12))
         self.assertEqual(moods.Flame.NONE, moods.flame(moods.ASLEEP, 0))
+        self.assertEqual(moods.Flame.NONE, moods.flame(moods.SAD, 0))
+        self.assertEqual(moods.Flame.UNLIT, moods.flame(moods.SAD, 3))
         self.assertEqual((moods.NIGHT_LINE, (12,)), moods.mood_line(moods.ASLEEP, 12))
         self.assertEqual((moods.MOOD_LINES[moods.ASLEEP], ()), moods.mood_line(moods.ASLEEP, 0))
+
+    def test_sad_without_a_streak_and_lost_have_their_own_lines(self):
+        self.assertEqual((moods.SAD_NO_STREAK_LINE, ()), moods.mood_line(moods.SAD, 0))
+        self.assertEqual((moods.MOOD_LINES[moods.SAD], (5,)), moods.mood_line(moods.SAD, 5))
+        self.assertEqual((moods.MOOD_LINES[moods.LOST], ()), moods.mood_line(moods.LOST, 0))
+
+    def test_every_shared_streak_lost_case(self):
+        for case in self.fixture["streak_lost"]["cases"]:
+            with self.subTest(case=case["name"]):
+                self.assertEqual(case["expected"], moods.streak_lost(case["heatmap"]))
+
+    def test_the_evening_after_a_lost_streak_hurts(self):
+        # Regression: the evening after a short day ended the streak, the companion slept.
+        heatmap = [{"frozen": False, "state": "met"}, {"frozen": False, "state": "short"}, {"frozen": False, "state": "none"}]
+        view = {"_day_status": "pending", "streak": 0, "today": {"reviews": 0}, "heatmap": heatmap,
+                "lifetime": {"reviews": 900}}
+        evening = moods.Night("20:00", 4, ("08:40", "09:10", "09:00"), moods.yesterday(heatmap))
+        self.assertEqual(moods.LOST, moods.today_mood(view, moods.Goal.OPEN, night=evening))
+        self.assertEqual(moods.Flame.NONE, moods.today_flame(view, moods.Goal.OPEN, night=evening))
 
     def test_studied_is_lifetime_reviews_above_zero(self):
         self.assertIs(moods.Studied.NEVER, moods.Studied.of(None))
@@ -142,7 +166,7 @@ class StreakMoods(unittest.TestCase):
         gone = {"_day_status": "pending", "streak": 0, "heatmap": heatmap, "lifetime": {"reviews": 5}}
         new = dict(gone, lifetime={"reviews": 0})
         self.assertEqual(moods.DEAD, moods.today_mood(gone, moods.Goal.OPEN))
-        self.assertEqual(moods.ASLEEP, moods.today_mood(new, moods.Goal.OPEN))
+        self.assertEqual(moods.SAD, moods.today_mood(new, moods.Goal.OPEN))
 
     def test_the_heatmap_says_how_yesterday_ended(self):
         today = {"frozen": False, "state": "none"}
@@ -207,12 +231,12 @@ class StreakMoods(unittest.TestCase):
     def test_every_shared_flame(self):
         # The flame beside the streak number is lit only once today counts.
         for case in self.fixture["flames"]:
-            with self.subTest(mood=case["mood"]):
-                self.assertEqual(case["flame"], moods.flame(case["mood"]).value)
+            with self.subTest(mood=case["mood"], streak=case["streak"]):
+                self.assertEqual(case["flame"], moods.flame(case["mood"], case["streak"]).value)
 
     def test_every_mood_has_a_flame(self):
-        covered = [case["mood"] for case in self.fixture["flames"]]
-        self.assertEqual(sorted(moods.STREAK_MOODS), sorted(covered))
+        covered = {case["mood"] for case in self.fixture["flames"]}
+        self.assertEqual(set(moods.STREAK_MOODS), covered)
 
     def test_the_displayed_day_sets_the_flame(self):
         def view(status, reviews=0, streak=7, heatmap=None):
@@ -297,6 +321,7 @@ class StreakMoods(unittest.TestCase):
             moods.THAWING: "ankilope_frozen",
             moods.HOPEFUL: "ankilope_hopeful",
             moods.ALMOST: "ankilope_hopeful",
+            moods.LOST: "ankilope_sad",
             moods.FIRE: "ankilope_streak",
         }
         self.assertEqual(set(moods.STREAK_MOODS), set(expected))
@@ -322,6 +347,7 @@ class StreakMoods(unittest.TestCase):
             moods.THAWING: "anki_tan_frozen",
             moods.HOPEFUL: "anki_tan_hopeful",
             moods.ALMOST: "anki_tan_hopeful",
+            moods.LOST: "anki_tan_sad",
         }
         self.assertEqual(set(moods.STREAK_MOODS) - {moods.FIRE}, set(expected))
         for chosen, pose in expected.items():
