@@ -14,12 +14,14 @@ from .board import _day_label
 from .client import Client, offset_west_min
 from .deck_completion import deck_snapshots, study_day
 from .language import plural, tr
-from . import board_data, board_pictures, progress_ui
+from . import board_data, board_pictures, profile_choice, progress_ui, settings_sync
 
 GOAL_KEY = "ankiquestDayGoal"
 PLAN_KEY = "ankiquestServerGoal"
 REACHED_KEY = "ankiquestGoalReported"
 SETUP_SHOWN = "goal_setup_shown"
+# The config keys that hold records per account.
+ACCOUNT_CONFIG = (SETUP_SHOWN, profile_choice.KEY, settings_sync.ACCOUNTS_KEY)
 STREAK_MINUTES_KEY = "ankiquestStreakMinutes"
 CELEBRATED_KEY = "ankiquestGoalCelebrated"
 FREEZE_PICTURE_KEY = "ankiquestFreezePictureShown"
@@ -937,11 +939,7 @@ def move_to_main_address(api, main):
 
         # The records kept per address (upload and inbox cursors among them) move before the address.
         address.move_profile(mw.pm.profile, api.base, there.base)
-        values = {"url": there.base}
-        shown = addon().config().get(SETUP_SHOWN)
-        if shown:
-            values[SETUP_SHOWN] = address.move_shown(shown, api.base, there.base)
-        addon().save_config(values)
+        addon().save_config(address.move_config(addon().config(), ACCOUNT_CONFIG, api.base, there.base))
         _clear_requests(_OpenGoalOffer.KEEP_ON_MOVE, previous=api, current=there)
         local["capabilities"] = (there.base, local["capabilities"][1]) if local["capabilities"] else None
         local["board_account"] = None

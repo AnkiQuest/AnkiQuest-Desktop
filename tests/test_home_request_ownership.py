@@ -139,7 +139,6 @@ class HomeRequests(HeldTasks):
         done()
         self.assertEqual(before, (dict(self.settings), repr(self.mw.pm.profile)))
 
-
     def test_a_late_restart_never_updates_another_profiles_goal(self):
         with patch.object(self.home.goals, "put", return_value={}), patch.object(self.home, "remember_plan") as remember:
             self.home.restart_plan(self.api, SimpleNamespace(value=7), 20000)
@@ -164,6 +163,7 @@ class HomeRequests(HeldTasks):
         self.finish(fail=True)
         self.addon.failed.assert_not_called()
 
+
 class MainAddress(HeldTasks):
     """Add-on 14 and 15 left this profile at an older address of its server. It moves to the
     server's `public_url` once its token works there, with the records kept per address."""
@@ -175,6 +175,7 @@ class MainAddress(HeldTasks):
         self.home.clear_account()
         self.api.language = "en"
         self.addon._upload_prefs(self.api)["through"] = 1234
+        self.addon.delivery._record(self.mw.pm.profile, self.api)["cursor"] = 56
         self.answers = [OSError("offline"), (frozenset({"wins"}), self.MAIN)]
         self.api.server_info = Mock(side_effect=lambda: self.next_answer())
         self.there = SimpleNamespace(base=self.MAIN, devices=Mock(return_value={"devices": []}))
@@ -199,6 +200,10 @@ class MainAddress(HeldTasks):
     def uploads(self):
         return self.mw.pm.profile[self.addon.UPLOADS_KEY]
 
+    def inboxes(self):
+        """Each account's inbox cursor."""
+        return [(record["account"], record["cursor"]) for record in self.mw.pm.profile[self.addon.delivery._KEY]]
+
     def test_an_offline_open_keeps_the_address_and_the_next_open_moves_with_the_cursor(self):
         self.open_profile()
         self.assertEqual(self.api.base, self.settings["url"])
@@ -210,6 +215,17 @@ class MainAddress(HeldTasks):
         self.assertEqual(self.MAIN, self.settings["url"])
         self.assertEqual(1234, self.uploads()[self.MAIN]["hill"]["through"])
         self.assertNotIn(self.api.base, self.uploads())
+        self.assertEqual([([self.MAIN, "hill"], 56)], self.inboxes())
+
+    def test_an_unsent_private_profile_answer_moves_with_the_account(self):
+        choice, api = self.addon.profile_choice, SimpleNamespace(base=self.api.base, name="hill", user="hill", configured=True)
+        self.settings[choice.KEY] = [choice.record(api, choice.Profile.PRIVATE)]
+        self.settings[self.addon.settings_sync.ACCOUNTS_KEY] = {self.api.base: {"bo": {}}}
+        self.answers = [(frozenset({"wins"}), self.MAIN)]
+        self.open_profile()
+        api.base = self.MAIN
+        self.assertIs(choice.Profile.PRIVATE, choice.pending(self.settings[choice.KEY], api))
+        self.assertEqual({self.MAIN: {"bo": {}}}, self.settings[self.addon.settings_sync.ACCOUNTS_KEY])
 
     def test_a_token_refused_at_the_main_address_keeps_everything(self):
         self.answers = [(frozenset({"wins"}), self.MAIN)]
@@ -220,3 +236,4 @@ class MainAddress(HeldTasks):
         self.assertEqual({"hill"}, set(self.uploads()[self.api.base]))
         self.assertEqual(1234, self.uploads()[self.api.base]["hill"]["through"])
         self.assertNotIn(self.MAIN, self.uploads())
+        self.assertEqual([([self.api.base, "hill"], 56)], self.inboxes())

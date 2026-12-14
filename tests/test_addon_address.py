@@ -61,12 +61,32 @@ class MainAddressTests(unittest.TestCase):
         self.assertEqual(profile["ankiquestDeckMomentPrompts"], {MAIN: {"ana": {"20000": True}}})
         self.assertEqual(profile["notOurs"], {OLD: 1})
 
-    def test_shown_goal_prompts_move_with_it(self):
-        self.assertEqual(
-            address.move_shown([OLD + " ana", "https://elsewhere.test bo"], OLD, MAIN),
-            [MAIN + " ana", "https://elsewhere.test bo"],
-        )
-        self.assertEqual(address.move_shown(None, OLD, MAIN), [])
+    def test_records_with_the_address_in_their_key_move_with_it(self):
+        recent = '["%s","%s"]'
+        profile = {
+            "ankiquestRecentShares": {recent % (OLD, "ana"): ["cerro"], recent % (OLD + ".more", "ana"): ["bo"]},
+            "ankiquestPasswordPromptSnoozed": {OLD + " ana": 20, MAIN + " ana": 10, "https://elsewhere.test ana": 5},
+        }
+        address.move_profile(profile, OLD, MAIN)
+        self.assertEqual(profile["ankiquestRecentShares"], {
+            recent % (MAIN, "ana"): ["cerro"], recent % (OLD + ".more", "ana"): ["bo"],
+        })
+        self.assertEqual(profile["ankiquestPasswordPromptSnoozed"], {MAIN + " ana": 20, "https://elsewhere.test ana": 5})
+
+    def test_config_records_move_with_the_address(self):
+        config = {
+            "url": OLD, "user": "ana",
+            "shown": [OLD + " ana", "https://elsewhere.test bo"],
+            "choices": [{"url": OLD, "user": "ana", "profile": "private"}, {"url": "https://elsewhere.test", "user": "bo"}],
+            "accounts": {OLD: {"bo": {"countdowns": {"value": [], "changed_at": 3}}}},
+            "empty": None,
+        }
+        self.assertEqual(address.move_config(config, ("shown", "choices", "accounts", "empty", "missing"), OLD, MAIN), {
+            "url": MAIN,
+            "shown": [MAIN + " ana", "https://elsewhere.test bo"],
+            "choices": [{"url": MAIN, "user": "ana", "profile": "private"}, {"url": "https://elsewhere.test", "user": "bo"}],
+            "accounts": {MAIN: {"bo": {"countdowns": {"value": [], "changed_at": 3}}}},
+        })
 
 
 if __name__ == "__main__":
