@@ -148,6 +148,25 @@ class Boards(unittest.TestCase):
         self.assertEqual(data._Query("month"), data._chosen(self.mw.pm.profile, self.api))
         self.assertNotIn("ankiquestBoardPeriod", self.mw.pm.profile)
 
+    def test_known_scope_requires_support_and_uses_server_ranks(self):
+        data = self.home.board_data
+        self.api.deck_settings.return_value = {"global_leaderboard": False}
+        self.api._request.return_value = {"groups": []}
+        self.api.server_info.return_value = ({"known_leaderboard", "global_leaderboard_hide"}, None)
+        self.api.leaderboard.return_value = [{"user": "ana", "rank": 7}]
+        query = data._Query("day", "known")
+        board = data._fetch(self.api, query)
+        self.api.leaderboard.assert_called_with(period="day", scope="known")
+        self.assertIn(("known", "Everyone you know"), board.scopes)
+        self.assertIn(("global", "Global"), board.scopes)
+        self.assertTrue(data._can_hide(board, board.rows[0], "sam"))
+        self.assertEqual(7, board.rows[0]["rank"])
+
+        self.api.server_info.return_value = (set(), None)
+        board = data._fetch(self.api, query)
+        self.assertNotIn("known", dict(board.scopes))
+        self.api.leaderboard.assert_called_with(period="day", scope="friends")
+
     def test_old_servers_hide_global_and_current_group_names_are_escaped(self):
         data = self.home.board_data
         self.api._request.return_value = {"groups": [{"id": 4, "name": "<Study & friends>"}]}

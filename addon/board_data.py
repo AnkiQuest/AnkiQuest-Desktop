@@ -75,9 +75,11 @@ def _fetch(api, query):
     scopes += [("group:%d" % group["id"], group["name"]) for group in social.get("groups", [])]
     if isinstance(settings.get("global_leaderboard"), bool):
         scopes.append(("global", "Global"))
+    features = api.server_info()[0] if "global" in dict(scopes) else frozenset()
+    if "known_leaderboard" in features:
+        scopes.append(("known", "Everyone you know"))
     if query.scope not in dict(scopes):
         query = replace(query, scope="friends")
-    features = api.server_info()[0] if "global" in dict(scopes) else frozenset()
     rows = api.leaderboard(**query._params())
     week_ends = _week_ends(api) if query.period == "week" else None
     return _Board(query, rows, scopes, "global_leaderboard_hide" in features, getattr(rows, "locked", None), week_ends)
@@ -139,4 +141,4 @@ def _hide(api, choice, user):
 
 
 def _can_hide(board, row, me):
-    return board.can_hide and board.query.scope == "global" and row.get("user") != me and "periods" not in row
+    return board.can_hide and board.query.scope in ("global", "known") and row.get("user") != me and "periods" not in row

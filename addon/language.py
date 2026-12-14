@@ -1432,7 +1432,6 @@ SPANISH.update({
     "Data": "Datos",
     "Save this account, then reopen settings to load its choices.": "Guarda esta cuenta y vuelve a abrir los ajustes para cargar sus preferencias.",
     "Show me on the global leaderboard": "Mostrarme en la clasificación global",
-    "Show friends and groups on Global": "Mostrar amigos y grupos en Global",
     "Could not save your account choices (%s).": "No se pudieron guardar las preferencias de tu cuenta (%s).",
     "Show the review heatmap under the deck list": "Mostrar el mapa de calor de repasos bajo la lista de mazos",
     "Reduce motion": "Reducir el movimiento",
@@ -1514,7 +1513,6 @@ PORTUGUESE.update({
     "Data": "Dados",
     "Save this account, then reopen settings to load its choices.": "Guarda esta conta e volta a abrir as definições para carregar as suas preferências.",
     "Show me on the global leaderboard": "Mostrar-me na classificação global",
-    "Show friends and groups on Global": "Mostrar amigos e grupos no Global",
     "Could not save your account choices (%s).": "Não foi possível guardar as preferências da tua conta (%s).",
     "Show the review heatmap under the deck list": "Mostrar o mapa de revisões por baixo da lista de baralhos",
     "Reduce motion": "Reduzir o movimento",
@@ -1790,6 +1788,7 @@ PORTUGUESE.update({
 # Scoped boards and private hiding.
 SPANISH.update({
     "Global": "Global", "Leaderboard scope": "Grupo de la clasificación",
+    "Everyone you know": "Todos tus contactos",
     "you, not shown to others": "tú, no visible para los demás",
     "Place": "Puesto", "Level": "Nivel", "Streak": "Racha",
     "Hidden players": "Jugadores ocultos", "Hide for me": "Ocultar para mí", "Show again": "Volver a mostrar",
@@ -1801,6 +1800,7 @@ SPANISH.update({
 })
 GERMAN.update({
     "Global": "Global", "Leaderboard scope": "Gruppe der Rangliste",
+    "Everyone you know": "Alle, die du kennst",
     "you, not shown to others": "du, für andere unsichtbar",
     "Place": "Platz", "Level": "Stufe", "Streak": "Serie",
     "Hidden players": "Ausgeblendete Spieler", "Hide for me": "Für mich ausblenden", "Show again": "Wieder anzeigen",
@@ -1812,6 +1812,7 @@ GERMAN.update({
 })
 FRENCH.update({
     "Global": "Mondial", "Leaderboard scope": "Groupe du classement",
+    "Everyone you know": "Toutes tes connaissances",
     "you, not shown to others": "toi, invisible pour les autres",
     "Place": "Place", "Level": "Niveau", "Streak": "Série",
     "Hidden players": "Joueurs masqués", "Hide for me": "Masquer pour moi", "Show again": "Afficher à nouveau",
@@ -1823,6 +1824,7 @@ FRENCH.update({
 })
 PORTUGUESE.update({
     "Global": "Global", "Leaderboard scope": "Grupo da classificação",
+    "Everyone you know": "Todas as pessoas que conheces",
     "you, not shown to others": "tu, invisível para os outros",
     "Place": "Posição", "Level": "Nível", "Streak": "Sequência",
     "Hidden players": "Jogadores ocultos", "Hide for me": "Ocultar para mim", "Show again": "Mostrar novamente",
@@ -2264,7 +2266,6 @@ GERMAN.update({
     "You showed up today. That is progress worth keeping.": "Du hast heute gelernt. Diesen Fortschritt lohnt es sich zu bewahren.",
     "Your streak is protected by a freeze. A fresh start is waiting.": "Deine Lernserie ist geschützt. Ein neuer Anfang wartet auf dich.",
     "Show me on the global leaderboard": "Mich in der globalen Rangliste zeigen",
-    "Show friends and groups on Global": "Freunde und Gruppen bei Global zeigen",
 })
 FRENCH.update({
     "View progress": "Voir la progression",
@@ -2276,7 +2277,6 @@ FRENCH.update({
     "App and privacy": "Appli et confidentialité",
     "Quiet hours": "Heures calmes",
     "Show me on the global leaderboard": "M’afficher au classement mondial",
-    "Show friends and groups on Global": "Afficher amis et groupes en Mondial",
     "%s: %s\nStudy with me on AnkiQuest: %s": "%s : %s\nRévise avec moi sur AnkiQuest : %s",
     "%s: %s\nI study with AnkiQuest.": "%s : %s\nJe révise avec AnkiQuest.",
     "This win belongs to an AnkiQuest account that is no longer signed in.": "Cette victoire appartient à un compte AnkiQuest qui n’est plus connecté.",
