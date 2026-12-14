@@ -235,7 +235,7 @@ fn stage(bytes: &[u8], addon: &Path) -> Result<(), String> {
     let folder = addon.join(FOLDER);
     fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     let path = folder.join(MODULE);
-    fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))
+    replace(&path, bytes)
 }
 
 /// Writes one platform's library and a copy of the bindings to
@@ -245,9 +245,23 @@ fn native(library: &Library, bytes: &[u8], bindings: &[u8], addon: &Path) -> Res
     fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     for (name, data) in [(library.name, bytes), (BINDINGS, bindings)] {
         let path = folder.join(name);
-        fs::write(&path, data).map_err(|e| format!("{}: {e}", path.display()))?;
+        replace(&path, data)?;
     }
     Ok(())
+}
+
+/// Puts a file with `bytes` at `path`. A process may have the old one
+/// loaded, as the add-on's tests do while they package it, so this never
+/// writes into it: an equal file stays, and another is replaced by a rename.
+fn replace(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if fs::read(path).is_ok_and(|old| old == bytes) {
+        return Ok(());
+    }
+    let mut partial = path.as_os_str().to_owned();
+    partial.push(".part");
+    fs::write(&partial, bytes)
+        .and_then(|()| fs::rename(&partial, path))
+        .map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// Writes `addon/rules/release.json`: the tag and the hashes of the assets
@@ -268,6 +282,9 @@ fn record(tag: &str, sums: &BTreeMap<String, String>, addon: &Path) -> Result<()
 
 #[cfg(test)]
 mod tests {
+    use std::io::Read;
+    use std::time::{Duration, UNIX_EPOCH};
+
     use sha2::{Digest, Sha256};
     use tempfile::TempDir;
 
@@ -357,6 +374,47 @@ mod tests {
                 fs::read(folder.join(BINDINGS)).unwrap()
             );
         }
+    }
+
+    #[test]
+    fn a_library_in_use_keeps_its_bytes_when_replaced() {
+        // The tests load the library and then package the add-on: writing into the loaded file
+        // changes the code a running process has mapped.
+        let addon = TempDir::new().unwrap();
+        let library = &LIBRARIES[0];
+        native(library, b"old library", b"bindings", addon.path()).unwrap();
+        let path = addon
+            .path()
+            .join("rules")
+            .join(library.platform)
+            .join(library.name);
+        let mut in_use = fs::File::open(&path).unwrap();
+
+        native(library, b"new", b"bindings", addon.path()).unwrap();
+        let mut seen = Vec::new();
+        in_use.read_to_end(&mut seen).unwrap();
+        assert_eq!(b"old library".as_slice(), seen);
+        assert_eq!(b"new".to_vec(), fs::read(&path).unwrap());
+    }
+
+    #[test]
+    fn an_unchanged_library_is_left_alone() {
+        // Windows refuses to replace a library a process has loaded.
+        let addon = TempDir::new().unwrap();
+        let library = &LIBRARIES[0];
+        native(library, b"library", b"bindings", addon.path()).unwrap();
+        let path = addon
+            .path()
+            .join("rules")
+            .join(library.platform)
+            .join(library.name);
+        let written = UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+        let file = fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(written).unwrap();
+        drop(file);
+
+        native(library, b"library", b"bindings", addon.path()).unwrap();
+        assert_eq!(written, fs::metadata(&path).unwrap().modified().unwrap());
     }
 
     #[test]
