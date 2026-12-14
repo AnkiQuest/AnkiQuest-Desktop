@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 from aqt.qt import QCheckBox, QComboBox, QDialog, QGroupBox, QLabel, QLineEdit, QPushButton, QScrollArea, QTextDocument, QTimer
 
 from addon_loader import load_in_package
-from qt_support import app, queue, run_now, stand_in
+from qt_support import app, finish, queue, run_now, stand_in
 
 
 ui = load_in_package("settings_qt", "ui")
@@ -486,6 +486,75 @@ class Settings(unittest.TestCase):
         if errors:
             raise errors[0]
         self.assertEqual(([], [], [], None, None), values)
+
+
+class DisplayName(unittest.TestCase):
+    def setUp(self):
+        from aqt.qt import QVBoxLayout
+
+        self.parent = QDialog()
+        self.addCleanup(self.parent.close)
+        self.layout = QVBoxLayout(self.parent)
+        self.api = SimpleNamespace(display_name=Mock(return_value="Sam"), set_display_name=Mock(return_value="Sam Lee"))
+        self.current = True
+        self.saved = []
+
+    def section(self, run=run_now):
+        ui.display_name_section(
+            self.parent, self.layout, stand_in(run).taskman, self.api, lambda: self.current, self.saved.append,
+        )
+        self.parent.show()
+        return self.parent.findChild(QPushButton, "ankiquest_display_edit")
+
+    def editor(self, run=run_now):
+        self.section(run).click()
+        dialog = self.parent.findChild(QDialog)
+        save = next(b for b in dialog.findChildren(QPushButton) if b.text() == "Save")
+        return dialog, dialog.findChild(QLineEdit), save
+
+    def test_refusal_keeps_text_and_the_next_save_uses_the_confirmed_value(self):
+        dialog, field, save = self.editor()
+        self.assertEqual(field.text(), "Sam")
+        field.setText("😀" * 41)
+        save.click()
+        self.api.set_display_name.assert_not_called()
+        field.setText("  Sam Lee  ")
+        self.api.set_display_name.side_effect = ValueError("<server refusal>")
+        save.click()
+        self.assertTrue(dialog.isVisible())
+        self.assertEqual(field.text(), "  Sam Lee  ")
+        self.assertTrue(any("<server refusal>" in label.text() for label in dialog.findChildren(QLabel)))
+        self.api.set_display_name.side_effect = None
+        save.click()
+        self.api.set_display_name.assert_called_with("Sam Lee")
+        self.assertEqual(self.saved, ["Sam Lee"])
+        self.assertFalse(dialog.isVisible())
+
+    def test_clear_restores_username(self):
+        dialog, field, save = self.editor()
+        self.api.set_display_name.return_value = "sam"
+        field.clear()
+        save.click()
+        self.api.set_display_name.assert_called_once_with("")
+        self.assertEqual(self.saved, ["sam"])
+
+    def test_a_late_reply_is_ignored_after_switching_profiles(self):
+        pending = []
+        edit = self.section(queue(pending))
+        finish(pending)
+        edit.click()
+        dialog = self.parent.findChild(QDialog)
+        dialog.findChild(QLineEdit).setText("New")
+        save = next(b for b in dialog.findChildren(QPushButton) if b.text() == "Save")
+        save.click()
+        self.assertFalse(save.isEnabled())
+        self.current = False
+        finish(pending)
+        self.assertEqual(self.saved, [])
+
+    def test_configuration_only_player_has_no_editor(self):
+        self.api.display_name.return_value = None
+        self.assertFalse(self.section().isVisible())
 
 
 class Countdowns(unittest.TestCase):

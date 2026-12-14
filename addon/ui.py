@@ -244,6 +244,107 @@ def _folded(title, layout):
     return contents
 
 
+def display_name_section(parent, layout, taskman, api, current, on_saved):
+    """Edit a server-confirmed name independently of the connection staged in Settings."""
+    label = QLabel()
+    label.setTextFormat(Qt.TextFormat.PlainText)
+    label.setWordWrap(True)
+    edit = QPushButton(tr("Change display name…"))
+    edit.setObjectName("ankiquest_display_edit")
+    for widget in (label, edit):
+        layout.addWidget(widget)
+        widget.hide()
+
+    def loaded(future):
+        if not current():
+            return
+        try:
+            display = future.result()
+            if display is None:
+                return
+            editable = True
+        except Exception as error:
+            display = str(error)
+            editable = False
+        try:
+            label.setText(display)
+            label.show()
+            edit.setVisible(editable)
+        except RuntimeError:
+            return  # The settings window closed while loading.
+
+    def open_editor():
+        if not current():
+            return
+        dialog = QDialog(parent)
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.setWindowTitle(tr("Display name"))
+        form = QVBoxLayout(dialog)
+        field = QLineEdit(label.text())
+        field.setAccessibleName(tr("Display name"))
+        field.selectAll()
+        form.addWidget(field)
+        hint = QLabel(tr("Up to 40 characters. Leave blank to use your username."))
+        hint.setWordWrap(True)
+        form.addWidget(hint)
+        status = QLabel()
+        status.setTextFormat(Qt.TextFormat.PlainText)
+        status.setWordWrap(True)
+        form.addWidget(status)
+        save = QPushButton(tr("Save"))
+        cancel = QPushButton(tr("Cancel"))
+        cancel.clicked.connect(dialog.reject)
+        form.addWidget(_row(cancel, save))
+        save.setDefault(True)
+
+        def saved(future):
+            if not current():
+                return
+            try:
+                edit.setEnabled(True)
+            except RuntimeError:
+                pass
+            try:
+                display = future.result()
+            except Exception as error:
+                try:
+                    status.setText(tr("Could not save this choice (%s).") % str(error))
+                    field.setEnabled(True)
+                    save.setEnabled(True)
+                except RuntimeError:
+                    pass
+                return
+            on_saved(display)
+            try:
+                label.setText(display)
+                dialog.accept()
+            except RuntimeError:
+                pass  # The write completed after the window closed.
+
+        def submit():
+            if not current():
+                dialog.reject()
+                return
+            value = field.text().strip()
+            if value == label.text():
+                dialog.accept()
+                return
+            if len(value) > 40 or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in value):
+                status.setText(tr("Use at most 40 characters without control characters."))
+                return
+            edit.setEnabled(False)
+            field.setEnabled(False)
+            save.setEnabled(False)
+            status.setText(tr("Saving…"))
+            taskman.run_in_background(lambda: api.set_display_name(value), saved)
+
+        save.clicked.connect(submit)
+        dialog.open()
+
+    edit.clicked.connect(open_editor)
+    taskman.run_in_background(api.display_name, loaded)
+
+
 def settings_dialog(
     parent, config, on_test, on_upload_all, companion="aki", on_account=None, *,
     extra=None, on_manage=None, on_decks=None, on_privacy=None, on_two_factor=None, on_countdowns=None,

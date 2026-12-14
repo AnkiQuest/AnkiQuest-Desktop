@@ -261,6 +261,19 @@ class Client:
     def profile(self):
         return self._request("/api/profile/" + self.user)
 
+    def display_name(self):
+        """The account's current label, or None for a configuration-only player."""
+        try:
+            return self._request("/api/accounts/" + self.user)["display"]
+        except ServerError as error:
+            if error.status == HTTPStatus.NOT_FOUND:
+                return None
+            raise
+
+    def set_display_name(self, value):
+        """A blank label restores the username. The server answers with the name to show."""
+        return self._request("/api/display-name/" + self.user, {"display": value})["display"]
+
     def devices(self):
         """This player's signed-in devices; answers only with a working token, so it also checks one."""
         return self._request("/api/devices/" + self.user)
