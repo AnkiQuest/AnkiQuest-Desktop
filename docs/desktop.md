@@ -210,7 +210,9 @@ the same release as the module, checks them against its `SHA256SUMS`,
 writes each library to `addon/rules/<platform>/` with a copy of the
 bindings, and lists them in `release.json`. `addon/native_rules.py` loads
 the one for the running platform. The bindings load the library with
-`ctypes`, so one library serves every Python version. On another platform
+`ctypes`, so one library serves every Python version. Windows locks a
+loaded library's file, which would stop Anki from updating the add-on, so
+there it is loaded from a copy in the temporary folder. On another platform
 the day verdict is unknown. `tests/test_day_verdicts.py` runs
 `day_verdicts.json` through the library.
 

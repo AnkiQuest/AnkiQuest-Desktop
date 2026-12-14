@@ -2,8 +2,11 @@
 library (needs package-addon rules)."""
 
 import json
+import shutil
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from addon_loader import load_in_package
 
@@ -89,6 +92,38 @@ class Library(unittest.TestCase):
     def test_this_platform_has_a_library(self):
         # The tests run on a platform the release builds for; a missing library is a failure.
         self.assertIsNotNone(native_rules.load())
+
+    def test_the_addon_folder_can_be_replaced_while_the_library_is_loaded(self):
+        # Anki updates an add-on by deleting its folder; Windows keeps a loaded library's file.
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp) / "rules"
+            name = native_rules.platform_folder()
+            shutil.copytree(native_rules.FOLDER / name, folder / name)
+            with patch.object(native_rules, "FOLDER", folder), patch.object(native_rules, "_cache", {}):
+                rules = native_rules.load()
+            shutil.rmtree(folder)
+            self.assertTrue(rules.is_answer(1, 3))
+
+    def test_windows_loads_a_copy_checked_against_the_addons_files(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder, copies = Path(temp) / "windows-x86_64", Path(temp) / "copies"
+            folder.mkdir()
+            (folder / "ankiquest_rules.dll").write_bytes(b"library")
+            (folder / native_rules.BINDINGS).write_bytes(b"bindings")
+            (folder / "__pycache__").mkdir()
+            self.assertEqual(folder, native_rules._unlocked(folder, "linux", copies))
+            self.assertFalse(copies.exists())
+
+            copy = native_rules._unlocked(folder, "windows", copies)
+            self.assertEqual({"ankiquest_rules.dll": b"library", native_rules.BINDINGS: b"bindings"},
+                             {path.name: path.read_bytes() for path in copy.iterdir()})
+            # A changed copy is written again; the next start uses the same folder.
+            (copy / "ankiquest_rules.dll").write_bytes(b"changed")
+            self.assertEqual(copy, native_rules._unlocked(folder, "windows", copies))
+            self.assertEqual(b"library", (copy / "ankiquest_rules.dll").read_bytes())
+            # Another release gets its own folder, as the old copy may still be loaded.
+            (folder / "ankiquest_rules.dll").write_bytes(b"newer")
+            self.assertNotEqual(copy, native_rules._unlocked(folder, "windows", copies))
 
     def test_platform_folders(self):
         self.assertEqual("linux-x86_64", native_rules.platform_folder("linux", "x86_64"))
