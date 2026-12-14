@@ -53,7 +53,7 @@ COLOURS = {
 BEAMS = {
     moods.AKI: Beam.WHITE,
     moods.ANKILOPE_ID: Beam.BLUE,
-    moods.COW: Beam.PURPLE,
+    moods.BLUMA: Beam.PURPLE,
     moods.ANKI_TAN: Beam.GOLD,
     ANKI_TAN_CHIBI: Beam.RAINBOW,
     QUEST_CHAN: Beam.GOLD,
