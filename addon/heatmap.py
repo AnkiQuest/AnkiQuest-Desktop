@@ -87,7 +87,9 @@ class Heatmap:
         return self.today + timedelta(days=FORECAST_DAYS)
 
 
-def _int(value, default=0):
+def int_or(value, default=0):
+    """The int in `value`, or `default` when it is not one; a bool is never meant, so it takes
+    the default too."""
     if isinstance(value, bool):
         return default
     try:
@@ -108,13 +110,13 @@ def parse_verdict(cell):
     state = cell.get("state")
     if state not in STATES:
         return None
-    minutes = _int(cell.get("minutes"), _int(cell.get("time_ms")) // MINUTE_MS)
-    return Verdict(state, minutes, _int(cell.get("streak_minutes")))
+    minutes = int_or(cell.get("minutes"), int_or(cell.get("time_ms")) // MINUTE_MS)
+    return Verdict(state, minutes, int_or(cell.get("streak_minutes")))
 
 
 def server_days(profile):
     """What the profile's heatmap says of each day."""
-    last = _int((profile or {}).get("last_review_id"))
+    last = int_or((profile or {}).get("last_review_id"))
     uploaded = last if last > 0 else None
     cells = (profile or {}).get("heatmap")
     if not isinstance(cells, list):
@@ -127,7 +129,7 @@ def server_days(profile):
         day = _date(cell.get("date"))
         if day is None:
             continue
-        reviews[day] = _int(cell.get("reviews"))
+        reviews[day] = int_or(cell.get("reviews"))
         if cell.get("frozen") is True:
             protected.add(day)
         verdict = parse_verdict(cell)

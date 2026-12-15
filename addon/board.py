@@ -301,7 +301,7 @@ def html(profile, place=None, unread=0, translate=lambda value: value, mascot=No
     """A block for `deck_browser_will_render_content`, so it lands under the stats.
 
     Given `today`, the view home.today_view builds, it is the Today panel instead. `flame` is
-    the flame beside the streak length (moods.today_flame).
+    the flame beside the streak length (home.streak_flame).
     """
     if today is not None:
         return panel(profile, place, unread, translate, today, actions, flame)
