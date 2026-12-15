@@ -73,3 +73,36 @@ def move_config(config, keys, old, new):
     `keys`. A record of one account names its address as `url`."""
     values = {key: _moved(config[key], old, new) for key in keys if config.get(key)}
     return dict(values, url=new)
+
+
+def rename(value, base, old, new):
+    """The per-account records in `value` with the player `old` at `base` under their `new` username."""
+    if isinstance(value, str):
+        names = {"%s %s" % (base, old): "%s %s" % (base, new)}
+        names[_account_json(base, old)] = _account_json(base, new)
+        return names.get(value, value)
+    if isinstance(value, list):
+        if value[:2] == [base, old]:
+            return [base, new, *value[2:]]
+        return [rename(item, base, old, new) for item in value]
+    if not isinstance(value, dict):
+        return value
+    if (value.get("url"), value.get("user")) == (base, old):
+        return dict(value, user=new)
+    return {
+        rename(key, base, old, new): (
+            {new if user == old else user: kept for user, kept in item.items()}
+            if key == base and isinstance(item, dict) else rename(item, base, old, new)
+        )
+        for key, item in value.items()
+    }
+
+
+def _account_json(base, user):
+    return json.dumps([base, user], separators=(",", ":"))
+
+
+def rename_profile(profile, base, old, new):
+    """Keeps the add-on's records in the Anki profile with the player when their username changes."""
+    for key in [key for key in profile if isinstance(key, str) and key.startswith("ankiquest")]:
+        profile[key] = rename(profile[key], base, old, new)

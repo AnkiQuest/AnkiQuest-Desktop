@@ -33,6 +33,13 @@ class Server(BaseHTTPRequestHandler):
             self.answer(409, {"error": "That username is taken."})
         elif self.path == "/api/accounts":
             self.answer(201, {"user": body["user"], "display": body.get("display", body["user"]), "token": "first-token"})
+        elif self.path == "/api/username/ana":
+            if body.get("user") == "taken":
+                self.answer(409, {"error": "That username is taken."})
+            else:
+                self.answer(200, {"user": "zoe", "display": "Ana"})
+        elif self.path == "/api/sign-in/ana":
+            self.answer(200, {"url": "//other.example/confirm"})
         elif self.path == "/api/display-name/ana":
             if body["display"] == "reserved":
                 self.answer(400, {"error": "Choose a different name."})
@@ -70,6 +77,8 @@ class Server(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/api/accounts/ana":
             self.answer(200, {"user": "ana", "display": "Ana"})
+        elif self.path == "/auth/status":
+            self.answer(200, {"member": {"user": "zoe"}})
         elif self.path == "/api/capabilities" and not Server.old_server:
             self.answer(200, {"version": 1, "features": ["share_cards", "wins", 3], "public_url": "https://anki.example.test"})
         else:
@@ -101,6 +110,19 @@ class AccountTests(unittest.TestCase):
 
     def setUp(self):
         Server.received.clear()
+
+    def test_rename_and_recover_with_the_same_token(self):
+        api = self.client.Client(self.base, "ana", "device-token")
+        self.assertEqual(api.set_username("zoe", "long password"), "zoe")
+        self.assertEqual(Server.received[-1], ("/api/username/ana", {"user": "zoe", "password": "long password"}))
+        self.assertEqual(Server.headers[-1]["Authorization"], "Bearer device-token")
+        self.assertEqual(api.set_username("zoe", None), "zoe")
+        self.assertEqual(Server.received[-1][1], {"user": "zoe"})
+        self.assertEqual(api.current_username(), "zoe")
+        with self.assertRaisesRegex(self.client.ServerError, "taken"):
+            api.set_username("taken", "long password")
+        with self.assertRaises(ValueError):
+            api.confirm_username("provider")
 
     def test_display_name_uses_the_signed_in_account_and_keeps_its_identity(self):
         api = self.client.Client(self.base, "ana", "device-token", "es")
