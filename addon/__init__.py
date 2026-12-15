@@ -1377,7 +1377,7 @@ def settings_sections(dialog, groups):
         state["polling"] = None
         poll(quiet=True)
 
-    if api.configured and home.server_has(api, "display_name"):
+    if api.configured and "display_name" in (home.known_features(api) or ()):
         def renamed(display):
             if not target.current(client()):
                 return
