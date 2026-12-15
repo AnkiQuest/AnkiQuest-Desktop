@@ -2,37 +2,55 @@
 
 import unittest
 
-from aqt.qt import QDialog, QLabel, QPushButton, QTimer, Qt
+from aqt.qt import QDialog, QLabel, QLineEdit, QPushButton, QTimer, Qt
 
 from addon_loader import load_in_package
 from qt_support import app
 
 
 greeting = load_in_package("greeting_qt", "greeting")
-greeting.tr = lambda text: text
+ui = load_in_package("greeting_qt", "ui")
+greeting.tr = ui.tr = lambda text: text
 
 
 class Greeting(unittest.TestCase):
     def open(self, account, action):
         """Opens the greeting for `account`, runs `action` on it and returns the choice."""
-        errors, seen = [], []
+        choices = []
+        dialog = greeting.ask(None, account, choices.append)
+        self.assertEqual([], choices)
+        self.assertIsInstance(dialog, QDialog)
+        self.assertIs(dialog, app.activeModalWidget())
+        action(dialog)
+        self.assertEqual(1, len(choices))
+        return choices[0]
 
-        def interact():
-            dialog = app.activeModalWidget()
-            try:
-                self.assertIsInstance(dialog, QDialog)
-                seen.append(dialog)
-                action(dialog)
-            except Exception as error:
-                errors.append(error)
-                dialog.reject()
+    def test_two_profiles_with_a_startup_task_and_a_late_sign_in(self):
+        replies, answers, turns = [], [], []
 
-        QTimer.singleShot(0, interact)
-        choice = greeting.ask(None, account)
-        if errors:
-            raise errors[0]
-        self.assertEqual(1, len(seen))
-        return choice
+        def start(profile):
+            QTimer.singleShot(0, lambda: turns.append(profile))
+            dialog = ui.account_dialog(
+                None, "", lambda values, reply: replies.append(reply),
+                dismiss="Not now", on_done=lambda answer: answers.append((profile, answer)),
+            )
+            self.assertTrue(dialog.isVisible())
+            self.assertNotIn(profile, turns)
+            app.processEvents()
+            self.assertIn(profile, turns)
+            fields = dialog.findChildren(QLineEdit)
+            fields[1].setText(profile)
+            fields[2].setText("test password")
+            self.button(dialog, "Sign in").click()
+            return dialog
+
+        first = start("one")
+        self.button(first, "Not now").click()
+        second = start("two")
+        replies[0]({"user": "one"}, None)
+        self.assertTrue(second.isVisible())
+        replies[1]({"user": "two"}, None)
+        self.assertEqual([("one", None), ("two", {"user": "two"})], answers)
 
     def buttons(self, dialog):
         return [button.text() for button in dialog.findChildren(QPushButton)]
