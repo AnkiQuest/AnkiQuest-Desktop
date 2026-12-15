@@ -139,21 +139,11 @@ class Limits(unittest.TestCase):
 
 
 class Sync(unittest.TestCase):
-    def test_countdowns_sync_only_with_a_server_that_keeps_them(self):
-        self.assertNotIn("countdowns", settings_sync.synced({"settings_sync"}))
-        self.assertIn("countdowns", settings_sync.synced({"settings_sync", "countdowns"}))
-
-    def test_a_sync_without_countdowns_keeps_their_change_time(self):
-        snapshot = {settings_sync.CHANGED_KEY: {"countdowns": 5}}
-        updates, changed, _ = settings_sync.plan(snapshot, {}, settings_sync.synced({"settings_sync"}))
-        settled, _ = settings_sync.settle(snapshot, dict(snapshot), updates, changed)
-        self.assertEqual(5, settled[settings_sync.CHANGED_KEY]["countdowns"])
-
     def test_a_new_list_is_sent_with_its_change_time(self):
         value = [{"name": "Spanish exam", "date": "2026-12-01", "deck": None}]
         config = {"countdowns": value, settings_sync.CHANGED_KEY: {"countdowns": 7}}
-        _, _, push = settings_sync.plan(config, {}, ["countdowns"])
-        self.assertEqual({"countdowns": {"value": value, "updated_at": 7}}, push)
+        _, _, push = settings_sync.plan(config, {})
+        self.assertEqual({"value": value, "updated_at": 7}, push["countdowns"])
 
 
 class TodayCard(unittest.TestCase):

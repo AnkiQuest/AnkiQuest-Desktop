@@ -148,25 +148,14 @@ class Boards(unittest.TestCase):
         self.assertEqual(data._Query("month"), data._chosen(self.mw.pm.profile, self.api))
         self.assertNotIn("ankiquestBoardPeriod", self.mw.pm.profile)
 
-    def test_old_servers_hide_global_and_current_group_names_are_escaped(self):
+    def test_global_is_offered_and_current_group_names_are_escaped(self):
         data = self.home.board_data
         self.api._request.return_value = {"groups": [{"id": 4, "name": "<Study & friends>"}]}
         data._remember(self.mw.pm.profile, self.api, data._Query("week", "global"))
         html = self.render().stats
-        self.assertNotIn('value="global"', html)
+        self.assertIn('value="global"', html)
         self.assertIn("&lt;Study &amp; friends&gt;", html)
-        self.api.leaderboard.assert_called_once_with(period="week", scope="friends")
-        self.api.deck_settings.return_value = {"global_leaderboard": False}
-        self.home.refresh_board()
-        self.assertIn('value="global"', self.render().stats)
-
-    def test_the_board_choice_follows_a_verified_server_address_move(self):
-        data = self.home.board_data
-        chosen = data._Query("year", "group:4")
-        data._remember(self.mw.pm.profile, self.api, chosen)
-        self.home.address.move_profile(self.mw.pm.profile, self.api.base, "https://new.test")
-        self.api.base = "https://new.test"
-        self.assertEqual(chosen, data._chosen(self.mw.pm.profile, self.api))
+        self.api.leaderboard.assert_called_once_with(period="week", scope="global")
 
     def test_a_late_period_or_account_reply_cannot_replace_the_new_board(self):
         tasks = []
@@ -187,14 +176,14 @@ class Boards(unittest.TestCase):
         # Friends rows carry no rank; their order gives it. Per-period XP is never read.
         data = self.home.board_data
         rows = [{"user": "ana", "xp": 12, "periods": {"week": 90}}, {"user": "hill", "periods": {"week": 70}}]
-        found = data._Board(data._Query(), rows, [], False)
+        found = data._Board(data._Query(), rows, [])
         self.assertEqual([(1, 12, False), (2, 0, True)], [(place, row["xp"], mine) for place, row, mine in data._rows(found, "hill")])
 
     def test_global_keeps_a_distant_own_rank_after_gaps(self):
         data = self.home.board_data
         rows = [{"user": "p%d" % i, "rank": i * 3, "xp": 50 - i} for i in range(1, 8)]
         rows.append({"user": "hill", "rank": 140, "xp": 1, "shown": False})
-        found = data._Board(data._Query(scope="global"), rows, [], True)
+        found = data._Board(data._Query(scope="global"), rows, [])
         selected = data._top(found, "hill")
         self.assertEqual([3, 6, 9, 12, 15, 140], [place for place, _, _ in selected])
         self.assertTrue(selected[-1][2])

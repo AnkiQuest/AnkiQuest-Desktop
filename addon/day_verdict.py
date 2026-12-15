@@ -37,7 +37,7 @@ def _int(value, default=None):
 def verdict(server, pending, now_ms):
     """Today's verdict from `server` (the last profile) and `pending`, reviews the collection
     holds as dicts with `id` and `time_ms`; None when there is no profile, its day has ended or it
-    lacks today's `starts_at` and `time_ms` (a server older than this add-on).
+    lacks today's `starts_at` and `time_ms`.
 
     A pending review without `time_ms` is an observed answer (AnkiQuest Lite); the add-on's own
     reviews always have one.

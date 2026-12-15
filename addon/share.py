@@ -23,7 +23,7 @@ def win_id(entry):
 
 
 def _share_words(notice):
-    """Use the player's own words, with a fallback for older notices."""
+    """The notice's share wording, or its own words for a notice without one."""
     return {
         "title": notice.get("share_title") or notice.get("title") or "",
         "body": notice.get("share_body") or notice.get("body") or "",
