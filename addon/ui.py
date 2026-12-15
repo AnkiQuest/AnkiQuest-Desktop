@@ -90,7 +90,7 @@ class Ask(Enum):
     CODE = "code"
 
 
-def account_dialog(parent, url, on_submit, companion="aki", dismiss=None):
+def account_dialog(parent, url, on_submit, companion="aki", dismiss=None, on_done=None):
     """Signs in or creates an account. `on_submit(values, finish)` talks to the server and calls
     `finish(account, error, ask)`; the dialog stays open with the error until it succeeds."""
     dialog = QDialog(parent)
@@ -163,7 +163,20 @@ def account_dialog(parent, url, on_submit, companion="aki", dismiss=None):
     new.toggled.connect(drop_code)
     result = {}
 
+    closed = False
+
+    def finished(accepted):
+        nonlocal closed
+        closed = True
+        if on_done is not None:
+            dialog.deleteLater()
+            on_done(result if accepted else None)
+
+    dialog.finished.connect(finished)
+
     def finish(account, error, ask=Ask.NOTHING):
+        if closed:
+            return
         submit.setEnabled(True)
         if error:
             status.setText(error)
@@ -195,6 +208,9 @@ def account_dialog(parent, url, on_submit, companion="aki", dismiss=None):
         on_submit(values, finish)
 
     submit.clicked.connect(go)
+    if on_done is not None:
+        dialog.open()
+        return dialog
     if not dialog.exec():
         return None
     return result

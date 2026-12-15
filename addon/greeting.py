@@ -53,7 +53,7 @@ def _plain(text):
     return label
 
 
-def ask(parent, account):
+def ask(parent, account, on_done):
     """Shows the greeting until the player closes it. Always Aki, whatever the companion
     setting: the greeting introduces her."""
     dialog = QDialog(parent)
@@ -94,5 +94,11 @@ def ask(parent, account):
     layout.addLayout(row)
 
     # Only Sign in accepts a signed-out greeting.
-    accepted = dialog.exec()
-    return Choice.SIGN_IN if accepted and account is Account.SIGNED_OUT else Choice.DONE
+    def finished(accepted):
+        dialog.deleteLater()
+        sign_in = accepted and account is Account.SIGNED_OUT
+        on_done(Choice.SIGN_IN if sign_in else Choice.DONE)
+
+    dialog.finished.connect(finished)
+    dialog.open()
+    return dialog

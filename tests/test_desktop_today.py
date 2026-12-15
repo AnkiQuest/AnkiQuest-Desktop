@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import ANY, Mock, patch
 from zoneinfo import ZoneInfo
 
 from addon_loader import ADDON, fake_anki, load_in_package, load_module
@@ -1044,7 +1044,7 @@ class HomeTests(unittest.TestCase):
 
         self.addon.on_profile_open()
         self.addon.on_profile_open()
-        self.addon.ask_account.assert_called_once_with("", dismiss="Not now")
+        self.addon.ask_account.assert_called_once_with("", dismiss="Not now", on_done=ANY)
 
         self.mw.pm.profile = {}
         self.addon.on_profile_open()
