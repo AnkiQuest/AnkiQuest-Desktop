@@ -88,6 +88,28 @@ class MainAddressTests(unittest.TestCase):
             "accounts": {MAIN: {"bo": {"countdowns": {"value": [], "changed_at": 3}}}},
         })
 
+    def test_records_follow_a_changed_username(self):
+        recent = '["%s","%s"]'
+        profile = {
+            "ankiquestUploadsByAccount": {MAIN: {"ana": {"through": 9}, "bo": {"through": 5}}, OLD: {"ana": {"through": 1}}},
+            "ankiquestAnnouncements": [{"account": [MAIN, "ana"], "cursor": 7}, {"account": [MAIN, "ana2"], "cursor": 2}],
+            "ankiquestRecentShares": {recent % (MAIN, "ana"): ["cerro"]},
+            "ankiquestPasswordPromptSnoozed": {MAIN + " ana": 20, MAIN + " ana2": 10},
+            "ankiquestUploadedThrough": 1234,
+            "notOurs": [MAIN, "ana"],
+        }
+        address.rename_profile(profile, MAIN, "ana", "zoe")
+        self.assertEqual(profile, {
+            "ankiquestUploadsByAccount": {MAIN: {"zoe": {"through": 9}, "bo": {"through": 5}}, OLD: {"ana": {"through": 1}}},
+            "ankiquestAnnouncements": [{"account": [MAIN, "zoe"], "cursor": 7}, {"account": [MAIN, "ana2"], "cursor": 2}],
+            "ankiquestRecentShares": {recent % (MAIN, "zoe"): ["cerro"]},
+            "ankiquestPasswordPromptSnoozed": {MAIN + " zoe": 20, MAIN + " ana2": 10},
+            "ankiquestUploadedThrough": 1234,
+            "notOurs": [MAIN, "ana"],
+        })
+        choices = [{"url": MAIN, "user": "ana", "profile": "private"}, {"url": MAIN, "user": "bo"}]
+        self.assertEqual(address.rename(choices, MAIN, "ana", "zoe"), [dict(choices[0], user="zoe"), choices[1]])
+
 
 if __name__ == "__main__":
     unittest.main()

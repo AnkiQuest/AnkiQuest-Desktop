@@ -1039,6 +1039,37 @@ class HomeTests(unittest.TestCase):
         self.addon.on_profile_open()
         self.assertEqual(2, self.addon.ask_account.call_count)
 
+    def test_poll_recovers_a_changed_username_before_offering_sign_in(self):
+        self.api.rank.side_effect = self.addon.ServerError(HTTPStatus.UNAUTHORIZED, "stale path")
+        self.api.current_username = Mock(return_value="zoe")
+        self.addon._adopt_username = Mock()
+        self.addon.poll(quiet=True)
+        self.addon._adopt_username.assert_called_once_with(self.api, "zoe")
+        self.assertIsNone(self.addon.state["reauth"])
+
+    def test_rename_keeps_the_review_cursor_and_pending_profile_choice(self):
+        self.addon.refresh_shared_decks = self.addon.poll = self.addon.redraw = Mock()
+        self.addon.sync_settings = Mock()
+        cursor = self.addon._upload_prefs(self.api)
+        cursor["through"] = 123
+        profile = self.mw.pm.profile
+        self.addon.delivery._record(profile, self.api).update(cursor=9, copies=[4], warned=5)
+        self.addon.deck_moments._prompts(profile, self.api)["muted"] = True
+        self.addon.deck_names._state(profile, self.api)["names"] = {"1": "Core"}
+        self.settings["profile_choice"] = [{"url": self.api.base, "user": "hill", "profile": "private"}]
+        self.addon._adopt_username(self.api, "zoe")
+        self.assertEqual(self.settings["user"], "zoe")
+        self.assertEqual(self.settings["token"], "secret")
+        self.assertEqual(self.settings["profile_choice"][0]["user"], "zoe")
+        records = self.mw.pm.profile[self.addon.UPLOADS_KEY][self.api.base]
+        self.assertNotIn("hill", records)
+        self.assertEqual(records["zoe"]["through"], 123)
+        renamed = SimpleNamespace(base=self.api.base, user="zoe", token="secret")
+        delivered = self.addon.delivery._record(profile, renamed)
+        self.assertEqual((delivered["cursor"], delivered["copies"], delivered["warned"]), (9, [4], 5))
+        self.assertEqual(self.addon.deck_moments._prompts(profile, renamed), {"muted": True})
+        self.assertEqual(self.addon.deck_names._state(profile, renamed), {"names": {"1": "Core"}})
+
     def test_a_revoked_poll_token_offers_sign_in_without_retrying_on_render(self):
         self.api.rank.side_effect = self.addon.ServerError(HTTPStatus.UNAUTHORIZED, "revoked")
         self.addon.poll(quiet=True)

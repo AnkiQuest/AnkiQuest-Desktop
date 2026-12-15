@@ -1,4 +1,5 @@
 import json
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -245,6 +246,33 @@ class Client:
 
     def profile(self):
         return self._request("/api/profile/" + self.user)
+
+    def current_username(self):
+        """Read the identity of this credential without sending a stale owner path."""
+        member = self._request("/auth/status").get("member") or {}
+        name = member.get("user")
+        return name if isinstance(name, str) and re.fullmatch(r"[a-z0-9][a-z0-9_-]{2,31}", name) else None
+
+    def set_username(self, value, password):
+        body = {"user": value}
+        if password is not None:
+            body["password"] = password
+        confirmed = self._request("/api/username/" + self.user, body)["user"]
+        if confirmed != value or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{2,31}", confirmed):
+            raise ValueError("Invalid username response")
+        return confirmed
+
+    def confirm_username(self, provider):
+        answer = self._request("/api/sign-in/" + self.user, {
+            "action": "browser", "provider": provider, "purpose": "reauth",
+        })
+        server = urllib.parse.urlsplit(self.base)
+        address = urllib.parse.urljoin(self.base + "/", answer["url"])
+        target = urllib.parse.urlsplit(address)
+        if (target.scheme not in ("http", "https") or target.username is not None or "\\" in address
+                or (target.scheme, target.netloc) != (server.scheme, server.netloc)):
+            raise ValueError("Invalid confirmation address")
+        return address
 
     def display_name(self):
         """The account's current label, or None for a configuration-only player."""
