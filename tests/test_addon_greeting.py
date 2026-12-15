@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock
+from unittest.mock import ANY, Mock
 
 import test_deck_completion as addon_fixture
 
@@ -29,7 +29,8 @@ class GreetingFlow(unittest.TestCase):
         self.addon.QTimer = SimpleNamespace(singleShot=lambda ms, run: self.timers.append((ms, run)))
         self.addon.QApplication = SimpleNamespace(activeModalWidget=lambda: self.modal)
         self.greeting.ask = self.ask
-        self.addon.ask_account = Mock(return_value=None)
+        self.answer = None
+        self.addon.ask_account = Mock(side_effect=self.account)
         self.addon._finish_sign_in = Mock()
         self.addon._moments = SimpleNamespace(
             _hold=lambda: self.events.append("hold"), _release=lambda: self.events.append("release"),
@@ -56,10 +57,15 @@ class GreetingFlow(unittest.TestCase):
         self.addon._welcome()
         self.drain()
 
-    def ask(self, parent, account):
+    def account(self, url, on_done, dismiss=None):
+        self.timers.append((0, lambda: on_done(self.answer)))
+        return Mock()
+
+    def ask(self, parent, account, on_done):
         self.events.append("greeting")
         self.asked.append(account)
-        return self.choice
+        self.timers.append((0, lambda: on_done(self.choice)))
+        return Mock()
 
     def sign_out(self):
         self.api.configured = False
@@ -101,10 +107,35 @@ class GreetingFlow(unittest.TestCase):
     def test_sign_in_opens_the_account_dialog(self):
         self.choice = self.greeting.Choice.SIGN_IN
         answer = {"url": "https://example.test", "user": "cerro", "token": "new"}
-        self.addon.ask_account.return_value = answer
+        self.answer = answer
         self.open_profile()
-        self.addon.ask_account.assert_called_once_with("")
+        self.addon.ask_account.assert_called_once_with("", on_done=ANY)
         self.addon._finish_sign_in.assert_called_once_with(answer)
+
+    def test_profile_close_during_sign_in_discards_the_reply_even_after_reopen(self):
+        self.choice = self.greeting.Choice.SIGN_IN
+        self.answer = {"user": "other"}
+        self.addon._welcome()
+        self.tick()
+        self.assertEqual(["hold", "greeting"], self.events)
+        self.tick()
+        self.tick()
+        self.addon.ask_account.assert_called_once()
+        self.addon._end_welcome()
+        self.addon._welcome()
+        self.drain()
+        self.addon._finish_sign_in.assert_not_called()
+        self.assertEqual(["hold", "greeting", "release"], self.events)
+
+    def test_profile_close_during_greeting_cancels_the_sign_in(self):
+        self.choice = self.greeting.Choice.SIGN_IN
+        self.addon._welcome()
+        self.tick()
+        self.addon._welcome()
+        self.addon._end_welcome()
+        self.drain()
+        self.addon.ask_account.assert_not_called()
+        self.assertEqual(["hold", "greeting", "release"], self.events)
 
     def test_signed_in_players_are_only_sent_to_study(self):
         self.sign_in()
@@ -204,7 +235,7 @@ class GreetingFlow(unittest.TestCase):
         self.modal = None
         self.drain()
         self.assertEqual([], self.asked)
-        self.addon.ask_account.assert_called_once_with("", dismiss="Not now")
+        self.addon.ask_account.assert_called_once_with("", dismiss="Not now", on_done=ANY)
 
     def test_the_sign_in_offer_follows_ankis_dialog(self):
         self.greeting.remember(self.mw.pm.meta, self.greeting.State.SHOWN)
@@ -215,7 +246,7 @@ class GreetingFlow(unittest.TestCase):
 
         self.modal = None
         self.drain()
-        self.addon.ask_account.assert_called_once_with("", dismiss="Not now")
+        self.addon.ask_account.assert_called_once_with("", dismiss="Not now", on_done=ANY)
 
     def test_the_sign_in_offer_follows_a_review(self):
         self.greeting.remember(self.mw.pm.meta, self.greeting.State.SHOWN)
@@ -225,7 +256,7 @@ class GreetingFlow(unittest.TestCase):
 
         self.end_review()
         self.drain()
-        self.addon.ask_account.assert_called_once_with("", dismiss="Not now")
+        self.addon.ask_account.assert_called_once_with("", dismiss="Not now", on_done=ANY)
 
     def test_signing_in_while_waiting_drops_the_sign_in_offer(self):
         self.greeting.remember(self.mw.pm.meta, self.greeting.State.SHOWN)
@@ -243,7 +274,7 @@ class GreetingFlow(unittest.TestCase):
         self.greeting.remember(self.mw.pm.meta, self.greeting.State.SHOWN)
         self.open_profile()
         self.assertEqual([], self.asked)
-        self.addon.ask_account.assert_called_once_with("", dismiss="Not now")
+        self.addon.ask_account.assert_called_once_with("", dismiss="Not now", on_done=ANY)
 
     def test_moments_wait_until_the_greeting_closes(self):
         self.sign_in()
