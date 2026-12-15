@@ -91,6 +91,22 @@ class Settings(unittest.TestCase):
         self.assertIsNone(self.open(inspect))
         self.assertEqual([], self.posts)
 
+    def test_freeze_warning_precedes_saving_an_opt_out(self):
+        def edit(dialog):
+            freeze = self.checkbox(dialog, "Streak protection")
+            self.assertIn("whole history", freeze.toolTip())
+            note = next(label for label in dialog.findChildren(QLabel) if "three daily quests" in label.text())
+            original = note.text()
+            freeze.click()
+            self.assertIn("whole history", note.text())
+            self.assertIn("restores them", note.text())
+            freeze.click()
+            self.assertEqual(original, note.text())
+            dialog.reject()
+
+        self.open(edit)
+        self.assertEqual([], self.posts)
+
     def test_reminder_hours_follow_language_and_keep_numeric_values(self):
         for code, clock in (("en_US", "8:00"), ("de_DE", "20:00")):
             def inspect(dialog):
