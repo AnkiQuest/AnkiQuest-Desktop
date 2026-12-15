@@ -1,7 +1,7 @@
 """The Today card that asks a player who signs in only with a device token to set a password
 (`"sign_in": "token_only"` in GET /api/sign-in/<user>, AnkiQuest-Server docs/mobile-api.md), so
 they keep their account once the server operator removes their token from the configuration.
-Servers without `sign_in` never show it. The app shows the same card with the same wording."""
+The app shows the same card with the same wording."""
 
 from enum import Enum
 
@@ -19,7 +19,7 @@ class _SignIn(Enum):
 
 
 def _sign_in(methods):
-    """`sign_in` from the sign-in methods; None from a server without it or with a new value."""
+    """`sign_in` from the sign-in methods; None when it is missing or a new value."""
     value = methods.get("sign_in") if isinstance(methods, dict) else None
     try:
         return _SignIn(value)

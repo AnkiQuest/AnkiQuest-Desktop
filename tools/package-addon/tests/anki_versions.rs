@@ -92,6 +92,29 @@ fn minimum_runs_addon_on_python_39() {
 }
 
 #[test]
+fn heatmap_jobs_stage_shared_rules() {
+    for (workflow, name, first_use) in [
+        (CI, "desktop-compat", "python tests/without_anki.py"),
+        (CI, "desktop", "python -m unittest discover"),
+        (CI, "screenshots", "python tests/draw_screenshots.py"),
+        (STORE, "store", "python tests/draw_screenshots.py"),
+    ] {
+        let steps = job(workflow, name);
+        let use_at = steps
+            .iter()
+            .position(|line| line.contains(first_use))
+            .unwrap();
+        assert!(
+            steps[..use_at].iter().any(|line| {
+                line.trim_start_matches("run: ").starts_with("cargo run ")
+                    && line.ends_with(" -- rules")
+            }),
+            "{name} needs the signed rules before {first_use}"
+        );
+    }
+}
+
+#[test]
 fn renderer_uses_the_exact_base() {
     let steps = job(CI, "screenshots");
     let position = |line: &str| steps.iter().position(|step| *step == line).expect(line);

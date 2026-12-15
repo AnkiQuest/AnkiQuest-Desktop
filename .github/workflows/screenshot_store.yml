@@ -51,6 +51,10 @@ jobs:
           python -m pip install -r tests/requirements-anki-26.9.4.txt
       - name: Fetch the companion pictures
         run: cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- art
+      - name: Fetch the rules module
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- rules
       - name: Draw the screenshots
         env:
           ANKIQUEST_SCREENSHOTS_DIR: ${{ runner.temp }}/baseline

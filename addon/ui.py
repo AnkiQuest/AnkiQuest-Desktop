@@ -90,7 +90,7 @@ class Ask(Enum):
     CODE = "code"
 
 
-def account_dialog(parent, url, on_submit, companion="aki", dismiss=None):
+def account_dialog(parent, url, on_submit, companion="aki", dismiss=None, on_done=None):
     """Signs in or creates an account. `on_submit(values, finish)` talks to the server and calls
     `finish(account, error, ask)`; the dialog stays open with the error until it succeeds."""
     dialog = QDialog(parent)
@@ -163,7 +163,20 @@ def account_dialog(parent, url, on_submit, companion="aki", dismiss=None):
     new.toggled.connect(drop_code)
     result = {}
 
+    closed = False
+
+    def finished(accepted):
+        nonlocal closed
+        closed = True
+        if on_done is not None:
+            dialog.deleteLater()
+            on_done(result if accepted else None)
+
+    dialog.finished.connect(finished)
+
     def finish(account, error, ask=Ask.NOTHING):
+        if closed:
+            return
         submit.setEnabled(True)
         if error:
             status.setText(error)
@@ -195,6 +208,9 @@ def account_dialog(parent, url, on_submit, companion="aki", dismiss=None):
         on_submit(values, finish)
 
     submit.clicked.connect(go)
+    if on_done is not None:
+        dialog.open()
+        return dialog
     if not dialog.exec():
         return None
     return result
@@ -242,6 +258,107 @@ def _folded(title, layout):
     layout.addWidget(toggle)
     layout.addWidget(holder)
     return contents
+
+
+def display_name_section(parent, layout, taskman, api, current, on_saved):
+    """Edit a server-confirmed name independently of the connection staged in Settings."""
+    label = QLabel()
+    label.setTextFormat(Qt.TextFormat.PlainText)
+    label.setWordWrap(True)
+    edit = QPushButton(tr("Change display name…"))
+    edit.setObjectName("ankiquest_display_edit")
+    for widget in (label, edit):
+        layout.addWidget(widget)
+        widget.hide()
+
+    def loaded(future):
+        if not current():
+            return
+        try:
+            display = future.result()
+            if display is None:
+                return
+            editable = True
+        except Exception as error:
+            display = str(error)
+            editable = False
+        try:
+            label.setText(display)
+            label.show()
+            edit.setVisible(editable)
+        except RuntimeError:
+            return  # The settings window closed while loading.
+
+    def open_editor():
+        if not current():
+            return
+        dialog = QDialog(parent)
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.setWindowTitle(tr("Display name"))
+        form = QVBoxLayout(dialog)
+        field = QLineEdit(label.text())
+        field.setAccessibleName(tr("Display name"))
+        field.selectAll()
+        form.addWidget(field)
+        hint = QLabel(tr("Up to 40 characters. Leave blank to use your username."))
+        hint.setWordWrap(True)
+        form.addWidget(hint)
+        status = QLabel()
+        status.setTextFormat(Qt.TextFormat.PlainText)
+        status.setWordWrap(True)
+        form.addWidget(status)
+        save = QPushButton(tr("Save"))
+        cancel = QPushButton(tr("Cancel"))
+        cancel.clicked.connect(dialog.reject)
+        form.addWidget(_row(cancel, save))
+        save.setDefault(True)
+
+        def saved(future):
+            if not current():
+                return
+            try:
+                edit.setEnabled(True)
+            except RuntimeError:
+                pass
+            try:
+                display = future.result()
+            except Exception as error:
+                try:
+                    status.setText(tr("Could not save this choice (%s).") % str(error))
+                    field.setEnabled(True)
+                    save.setEnabled(True)
+                except RuntimeError:
+                    pass
+                return
+            on_saved(display)
+            try:
+                label.setText(display)
+                dialog.accept()
+            except RuntimeError:
+                pass  # The write completed after the window closed.
+
+        def submit():
+            if not current():
+                dialog.reject()
+                return
+            value = field.text().strip()
+            if value == label.text():
+                dialog.accept()
+                return
+            if len(value) > 40 or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in value):
+                status.setText(tr("Use at most 40 characters without control characters."))
+                return
+            edit.setEnabled(False)
+            field.setEnabled(False)
+            save.setEnabled(False)
+            status.setText(tr("Saving…"))
+            taskman.run_in_background(lambda: api.set_display_name(value), saved)
+
+        save.clicked.connect(submit)
+        dialog.open()
+
+    edit.clicked.connect(open_editor)
+    taskman.run_in_background(api.display_name, loaded)
 
 
 def settings_dialog(
@@ -312,7 +429,7 @@ def settings_dialog(
         manage.setVisible(signed_in)
         account_layout.addWidget(manage)
 
-    # Two-factor is set up on the website; offered only for a server that has it.
+    # Two-factor is set up on the website.
     if on_two_factor is not None and signed_in:
         two_factor = QPushButton(tr("Two-factor authentication…"))
         two_factor.clicked.connect(lambda: on_two_factor(signed_server))

@@ -105,17 +105,14 @@ def fake_anki(test, mw):
 class FakeApi:
     """A signed-in client.Client whose _request answers by path from `answers`; an exception answer is raised.
 
-    `sent` lists each request as (path, body, method); `features` is what capabilities() reports."""
+    `sent` lists each request as (path, body, method)."""
 
     user = "hill"
     base = "https://quest.example"
     token = "token"
 
-    def __init__(self, answers=None, features=()):
-        self.answers, self.features, self.sent = dict(answers or {}), frozenset(features), []
-
-    def capabilities(self):
-        return self.features
+    def __init__(self, answers=None):
+        self.answers, self.sent = dict(answers or {}), []
 
     def _request(self, path, body=None, method=None):
         self.sent.append((path, body, method))

@@ -6,7 +6,6 @@ import unittest
 from addon_loader import load_in_package
 
 moments = load_in_package("moments_rules", "moments")
-address = load_in_package("moments_rules", "address")
 
 
 def notice(number=1, **values):
@@ -52,14 +51,6 @@ class MomentQueue(unittest.TestCase):
         fresh = {}
         moments._offer(fresh, self.account, [moments._notice(notice())])
         self.assertEqual(1, len(moments._pending(fresh, self.account)))
-
-    def test_the_main_address_move_keeps_the_queue_and_seen_keys(self):
-        self.offer(notice(), notice(2, moment="level:5"))
-        moments._acknowledge(self.profile, self.account, ["level:4"])
-        address.move_profile(self.profile, self.account[0], "https://main.test")
-        self.account[0] = "https://main.test"
-        self.offer(notice())
-        self.assertEqual(["level:5"], [item["key"] for item in self.pending()])
 
     def test_priority_and_newest_first_match_android(self):
         self.offer(
