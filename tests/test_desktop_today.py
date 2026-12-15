@@ -783,6 +783,13 @@ class HomeTests(unittest.TestCase):
     def review(self, at, seconds):
         self.db.execute("insert into revlog values (?, 1, 3, 1, ?)", (at, seconds * 1000))
 
+    def test_a_failed_timebox_is_reported_without_interrupting_review(self):
+        self.mw.col.startTimebox = Mock(side_effect=RuntimeError("private collection details"))
+        with patch("builtins.print") as report:
+            self.home.continue_studying()
+        self.mw.moveToState.assert_called_once_with("review")
+        report.assert_called_once_with("ankiquest start timebox:", "RuntimeError")
+
     def test_the_deck_list_gets_the_today_panel_and_deck_badges(self):
         content = self.render()
         # A one-day streak not studied yet: Ankilope is sad.
