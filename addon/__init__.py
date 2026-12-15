@@ -744,7 +744,17 @@ def poll(quiet=False):
     cursor = announcements["cursor"]
 
     def work():
-        rank, profile = api.rank(previous, week), api.profile()
+        try:
+            rank, profile = api.rank(previous, week), api.profile()
+        except ServerError as error:
+            if error.status == HTTPStatus.UNAUTHORIZED:
+                try:
+                    owner = api.current_username()
+                except Exception:
+                    owner = None
+                if owner and owner != api.name:
+                    return owner
+            raise
         notifications, arrivals = delivery._fetch(api, cursor)
         reminders = preferences._load_reminders(api)
         try:
@@ -761,7 +771,11 @@ def poll(quiet=False):
         if mw.pm.profile is not prefs or [current.base, current.user, current.token] != account:
             return
         try:
-            rank, profile, inbox, companion, arrivals, reminders, sign_in = future.result()
+            result = future.result()
+            if isinstance(result, str):
+                _adopt_username(api, result)
+                return
+            rank, profile, inbox, companion, arrivals, reminders, sign_in = result
         except Exception as e:
             # Keep a direct sign-in link on the deck list for a revoked credential.
             if isinstance(e, ServerError) and e.status == HTTPStatus.UNAUTHORIZED:
@@ -1144,7 +1158,25 @@ def _account_id(api):
     return (api.base, api.user) if api.configured else None
 
 
-def _save_account_config(values):
+def _adopt_username(api, name):
+    """Same token, new owner path. Preserve the review cursor and private settings."""
+    current = client()
+    if (api.base, api.user, api.token) != (current.base, current.user, current.token) or name == api.name:
+        return
+    values = {"user": name}
+    kept = config().get(profile_choice.KEY)
+    if isinstance(kept, list):
+        values[profile_choice.KEY] = [
+            dict(item, user=name) if isinstance(item, dict) and (item.get("url"), item.get("user")) == (api.base, api.name)
+            else item for item in kept
+        ]
+    _save_account_config(values, renamed=True)
+    refresh_shared_decks()
+    poll(quiet=True)
+    redraw()
+
+
+def _save_account_config(values, *, renamed=False):
     """Keep upload progress with its account; discard data shown for the old connection."""
     old = client()
     settings = dict(config(), **values)
@@ -1160,7 +1192,10 @@ def _save_account_config(values):
 
     # Private synced settings stay with their account; a new token for the same one keeps them.
     # Signing in offers what was made while signed out once the account's settings synced.
-    if (old.base, old.user) != (new.base, new.user):
+    if renamed and checkpoint is not None:
+        cursors = profile[UPLOADS_KEY][old.base]
+        cursors[new.user] = cursors.pop(old.user)
+    if not renamed and (old.base, old.user) != (new.base, new.user):
         mw.addonManager.writeConfig(
             __name__, settings_sync.switch_account(config(), _account_id(old), _account_id(new))
         )
@@ -1275,6 +1310,7 @@ def open_mood_debug():
 
 
 def open_settings():
+    original = client()
     values = ui.settings_dialog(
         mw, config(), test_connection, upload_everything, state["companion"], ask_account,
         extra=settings_sections, on_manage=_manage_account,
@@ -1284,6 +1320,9 @@ def open_settings():
     )
     if values is None:
         return
+    current = client()
+    if (original.base, original.user, original.token) != (current.base, current.user, current.token):
+        return  # A rename on another device invalidated this form.
     if values.get("update_channel") != config().get("update_channel", "stable"):
         mw.pm.profile[UPDATE_CHECK_KEY] = 0
     _save_account_config(values)
@@ -1350,6 +1389,17 @@ def settings_sections(dialog, groups):
             return
         state["polling"] = None
         poll(quiet=True)
+
+    if api.configured and home.server_has(api, "username_change"):
+        def changed_username(name):
+            if target.current(client()):
+                _adopt_username(api, name)
+                try:
+                    dialog.reject()
+                except RuntimeError:
+                    pass
+
+        ui.username_section(dialog, groups["account"], mw.taskman, api, lambda: target.current(client()), changed_username, openLink)
 
     if api.configured and home.server_has(api, "display_name"):
         def renamed(display):

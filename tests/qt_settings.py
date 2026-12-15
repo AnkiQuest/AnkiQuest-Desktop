@@ -512,6 +512,29 @@ class DisplayName(unittest.TestCase):
         save = next(b for b in dialog.findChildren(QPushButton) if b.text() == "Save")
         return dialog, dialog.findChild(QLineEdit), save
 
+    def test_username_requires_password_and_uses_server_answer(self):
+        self.api.name = "sam"
+        self.api.sign_in_methods = Mock(return_value={"account": True, "password": True})
+        self.api.set_username = Mock(return_value="sam_2")
+        ui.username_section(
+            self.parent, self.layout, stand_in(run_now).taskman, self.api,
+            lambda: self.current, self.saved.append, Mock(),
+        )
+        self.parent.show()
+        self.parent.findChild(QPushButton, "ankiquest_username_edit").click()
+        dialog = self.parent.findChild(QDialog)
+        field, password = dialog.findChildren(QLineEdit)
+        self.assertEqual("sam", field.text())
+        self.assertEqual(QLineEdit.EchoMode.Password, password.echoMode())
+        field.setText(" Sam_2 ")
+        button = next(b for b in dialog.findChildren(QPushButton) if b.text() == "Save")
+        button.click()
+        self.api.set_username.assert_not_called()
+        password.setText("example password")
+        button.click()
+        self.api.set_username.assert_called_once_with("sam_2", "example password")
+        self.assertEqual(self.saved, ["sam_2"])
+
     def test_refusal_keeps_text_and_the_next_save_uses_the_confirmed_value(self):
         dialog, field, save = self.editor()
         self.assertEqual(field.text(), "Sam")

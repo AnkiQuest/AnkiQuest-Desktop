@@ -245,12 +245,22 @@ def _folded(title, layout):
 
 
 def display_name_section(parent, layout, taskman, api, current, on_saved):
-    """Edit a server-confirmed name independently of the connection staged in Settings."""
+    _name_section(parent, layout, taskman, api, current, on_saved, None)
+
+
+def username_section(parent, layout, taskman, api, current, on_saved, open_link):
+    _name_section(parent, layout, taskman, api, current, on_saved, open_link)
+
+
+def _name_section(parent, layout, taskman, api, current, on_saved, open_link):
+    """Keep edits separate from the connection staged in Settings."""
+    username = open_link is not None
+    methods = {}
     label = QLabel()
     label.setTextFormat(Qt.TextFormat.PlainText)
     label.setWordWrap(True)
-    edit = QPushButton(tr("Change display name…"))
-    edit.setObjectName("ankiquest_display_edit")
+    edit = QPushButton(tr("Change username…") if username else tr("Change display name…"))
+    edit.setObjectName("ankiquest_username_edit" if username else "ankiquest_display_edit")
     for widget in (label, edit):
         layout.addWidget(widget)
         widget.hide()
@@ -259,7 +269,11 @@ def display_name_section(parent, layout, taskman, api, current, on_saved):
         if not current():
             return
         try:
-            display = future.result()
+            if username:
+                methods.update(future.result())
+                display = api.name if methods.get("account") else None
+            else:
+                display = future.result()
             if display is None:
                 return
             editable = True
@@ -278,15 +292,47 @@ def display_name_section(parent, layout, taskman, api, current, on_saved):
             return
         dialog = QDialog(parent)
         dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        dialog.setWindowTitle(tr("Display name"))
+        title = tr("Username") if username else tr("Display name")
+        dialog.setWindowTitle(title)
         form = QVBoxLayout(dialog)
         field = QLineEdit(label.text())
-        field.setAccessibleName(tr("Display name"))
+        field.setAccessibleName(title)
         field.selectAll()
         form.addWidget(field)
-        hint = QLabel(tr("Up to 40 characters. Leave blank to use your username."))
+        hint = QLabel(tr("You can change your username once every 30 days. Your old name stays reserved and old links stop working.")
+                      if username else tr("Up to 40 characters. Leave blank to use your username."))
         hint.setWordWrap(True)
         form.addWidget(hint)
+        password = None
+        if username and methods.get("password"):
+            password = QLineEdit()
+            password.setPlaceholderText(tr("Password"))
+            password.setAccessibleName(tr("Password"))
+            password.setEchoMode(QLineEdit.EchoMode.Password)
+            form.addWidget(password)
+        elif username:
+            verify = QLabel(tr("Sign in again in your browser, then return here and save."))
+            verify.setWordWrap(True)
+            form.addWidget(verify)
+
+            def confirm(provider):
+                def ready(future):
+                    if not current():
+                        return
+                    try:
+                        if dialog.isVisible():
+                            open_link(future.result())
+                    except RuntimeError:
+                        return
+                    except Exception as error:
+                        status.setText(str(error))
+                taskman.run_in_background(lambda: api.confirm_username(provider), ready)
+
+            for item in methods.get("providers", []):
+                if item.get("linked"):
+                    button = QPushButton(item["name"])
+                    button.clicked.connect(lambda checked=False, key=item["provider"]: confirm(key))
+                    form.addWidget(button)
         status = QLabel()
         status.setTextFormat(Qt.TextFormat.PlainText)
         status.setWordWrap(True)
@@ -326,23 +372,34 @@ def display_name_section(parent, layout, taskman, api, current, on_saved):
                 dialog.reject()
                 return
             value = field.text().strip()
+            if username:
+                value = value.lower()
+                if password is not None and not password.text():
+                    password.setFocus()
+                    return
             if value == label.text():
                 dialog.accept()
                 return
-            if len(value) > 40 or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in value):
+            if not username and (len(value) > 40 or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in value)):
                 status.setText(tr("Use at most 40 characters without control characters."))
                 return
             edit.setEnabled(False)
             field.setEnabled(False)
             save.setEnabled(False)
             status.setText(tr("Saving…"))
-            taskman.run_in_background(lambda: api.set_display_name(value), saved)
+            if username:
+                secret = password.text() if password is not None else None
+                if password is not None:
+                    password.clear()
+                taskman.run_in_background(lambda: api.set_username(value, secret), saved)
+            else:
+                taskman.run_in_background(lambda: api.set_display_name(value), saved)
 
         save.clicked.connect(submit)
         dialog.open()
 
     edit.clicked.connect(open_editor)
-    taskman.run_in_background(api.display_name, loaded)
+    taskman.run_in_background(api.sign_in_methods if username else api.display_name, loaded)
 
 
 def settings_dialog(
