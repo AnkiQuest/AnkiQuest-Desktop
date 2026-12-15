@@ -21,7 +21,7 @@ from aqt.utils import openLink, tooltip
 if TYPE_CHECKING:
     from aqt.qt import QMessageBox
 
-from . import board, delivery, heatmap_ui, home, notify, ui, updates, web
+from . import address, board, delivery, heatmap_ui, home, notify, ui, updates, web
 from . import companion_ui, greeting, inbox_ui, moments, moments_ui, moods, reveal_ui, share, sharing
 from . import password_prompt, password_ui, profile_choice, visibility
 from .inbox import CHALLENGE_ROUTE
@@ -1164,14 +1164,9 @@ def _adopt_username(api, name):
     current = client()
     if (api.base, api.user, api.token) != (current.base, current.user, current.token) or name == api.name:
         return
-    values = {"user": name}
-    kept = config().get(profile_choice.KEY)
-    if isinstance(kept, list):
-        values[profile_choice.KEY] = [
-            dict(item, user=name) if isinstance(item, dict) and (item.get("url"), item.get("user")) == (api.base, api.name)
-            else item for item in kept
-        ]
-    _save_account_config(values, renamed=True)
+    kept = config()
+    values = {key: address.rename(kept[key], api.base, api.name, name) for key in home.ACCOUNT_CONFIG if kept.get(key)}
+    _save_account_config(dict(values, user=name), renamed=True)
     refresh_shared_decks()
     poll(quiet=True)
     redraw()
@@ -1193,9 +1188,8 @@ def _save_account_config(values, *, renamed=False):
 
     # Private synced settings stay with their account; a new token for the same one keeps them.
     # Signing in offers what was made while signed out once the account's settings synced.
-    if renamed and checkpoint is not None:
-        cursors = profile[UPLOADS_KEY][old.base]
-        cursors[new.user] = cursors.pop(old.user)
+    if renamed and profile is not None:
+        address.rename_profile(profile, old.base, old.user, new.user)
     if not renamed and (old.base, old.user) != (new.base, new.user):
         mw.addonManager.writeConfig(
             __name__, settings_sync.switch_account(config(), _account_id(old), _account_id(new))
