@@ -1377,6 +1377,18 @@ def settings_sections(dialog, groups):
         state["polling"] = None
         poll(quiet=True)
 
+    if api.configured and home.server_has(api, "display_name"):
+        def renamed(display):
+            if not target.current(client()):
+                return
+            profile = state["profile"]
+            if isinstance(profile, dict) and profile.get("user") == api.name:
+                profile["display"] = display
+            changed()
+            redraw()
+
+        ui.display_name_section(dialog, groups["account"], mw.taskman, api, lambda: target.current(client()), renamed)
+
     finishes = [found for found in (
         preferences.section(
             dialog, groups, mw, api, upload_status=_upload_status(api), on_saved=changed,
