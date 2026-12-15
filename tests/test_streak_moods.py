@@ -199,6 +199,11 @@ class StreakMoods(unittest.TestCase):
             with self.subTest(case=case["name"]):
                 self.assertEqual(case["expected"], moods.frozen_run(case["heatmap"]))
 
+    def test_a_rest_day_is_not_a_used_freeze(self):
+        rested = [{"state": "met"}, {"state": "skipped", "frozen": True}, {"state": "none"}]
+        self.assertEqual(0, moods.frozen_run(rested))
+        self.assertFalse(moods.streak_lost(rested))
+
     def test_every_shared_away_run(self):
         for case in self.fixture["away_run"]:
             with self.subTest(case=case["name"]):

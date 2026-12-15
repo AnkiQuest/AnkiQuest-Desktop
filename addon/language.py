@@ -147,6 +147,8 @@ SPANISH = {
     "This deck copy is over %d MB. Use Anki’s normal export to share larger decks.": "Esta copia supera los %d MB. Usa la exportación normal de Anki para mazos más grandes.",
     "Could not complete this deck-sharing action (%s).": "No se pudo completar esta acción para compartir mazos (%s).",
     "Streak protection": "Protección de racha",
+    "Rest days": "Días de descanso",
+    "Pick up to two days a week. Missing one keeps your streak and uses no freeze. This covers your whole history.": "Elige hasta dos días por semana. Faltar uno de ellos mantiene tu racha y no gasta ningún protector. Se aplica a todo tu historial.",
     "Finish all three daily quests to earn one freeze per Anki day, up to 3. One is used automatically for each ended day without reviews.": "Completa las tres misiones diarias para ganar un protector por día de Anki, hasta 3. Se usa uno automáticamente por cada día terminado sin repasos.",
     "Turning this off removes freezes from your whole history, so the days they kept count as missed. Turning it back on restores them.": "Si la desactivas, los protectores desaparecen de todo tu historial y los días que salvaron cuentan como perdidos. Si la vuelves a activar, vuelven.",
     "Receive deck completion notifications": "Recibir avisos de mazos completados",
@@ -339,6 +341,8 @@ GERMAN = {
     "This deck copy is over %d MB. Use Anki’s normal export to share larger decks.": "Diese Stapelkopie ist größer als %d MB. Nutze für größere Stapel den normalen Anki-Export.",
     "Could not complete this deck-sharing action (%s).": "Diese Aktion zum Teilen des Stapels konnte nicht abgeschlossen werden (%s).",
     "Streak protection": "Schutz der Lernserie",
+    "Rest days": "Ruhetage",
+    "Pick up to two days a week. Missing one keeps your streak and uses no freeze. This covers your whole history.": "Wähle bis zu zwei Tage pro Woche. Ein verpasster Ruhetag erhält deine Lernserie und verbraucht keinen Serienschutz. Das gilt für deine gesamte Lernhistorie.",
     "Finish all three daily quests to earn one freeze per Anki day, up to 3. One is used automatically for each ended day without reviews.": "Erledige alle drei täglichen Aufgaben, um einen Serienschutz pro Anki-Tag zu erhalten, bis zu 3. Für jeden beendeten Tag ohne Wiederholungen wird automatisch einer verwendet.",
     "Turning this off removes freezes from your whole history, so the days they kept count as missed. Turning it back on restores them.": "Wenn du das ausschaltest, verschwindet der Serienschutz aus deinem ganzen Verlauf, und die geschützten Tage zählen als verpasst. Schaltest du es wieder ein, kommt er zurück.",
     "Receive deck completion notifications": "Benachrichtigungen über abgeschlossene Stapel empfangen",
@@ -500,6 +504,8 @@ FRENCH = {
     "This deck copy is over %d MB. Use Anki’s normal export to share larger decks.": "Cette copie dépasse %d Mo. Utilise l’exportation normale d’Anki pour les paquets plus volumineux.",
     "Could not complete this deck-sharing action (%s).": "Impossible de terminer cette action de partage (%s).",
     "Streak protection": "Protection de série",
+    "Rest days": "Jours de repos",
+    "Pick up to two days a week. Missing one keeps your streak and uses no freeze. This covers your whole history.": "Choisis jusqu’à deux jours par semaine. En manquer un conserve ta série et n’utilise aucun gel. Cela s’applique à tout ton historique.",
     "Finish all three daily quests to earn one freeze per Anki day, up to 3. One is used automatically for each ended day without reviews.": "Termine les trois missions quotidiennes pour gagner un gel de série par jour Anki, jusqu’à 3. Un gel protège automatiquement chaque jour terminé sans révisions.",
     "Turning this off removes freezes from your whole history, so the days they kept count as missed. Turning it back on restores them.": "Si tu la désactives, les gels disparaissent de tout ton historique et les jours qu’ils ont sauvés comptent comme manqués. Si tu la réactives, ils reviennent.",
     "Receive deck completion notifications": "Recevoir les notifications de paquets terminés",
@@ -661,6 +667,8 @@ PORTUGUESE = {
     "This deck copy is over %d MB. Use Anki’s normal export to share larger decks.": "Esta cópia ultrapassa %d MB. Usa a exportação normal do Anki para baralhos maiores.",
     "Could not complete this deck-sharing action (%s).": "Não foi possível concluir esta ação de partilha (%s).",
     "Streak protection": "Proteção de sequência",
+    "Rest days": "Dias de descanso",
+    "Pick up to two days a week. Missing one keeps your streak and uses no freeze. This covers your whole history.": "Escolhe até dois dias por semana. Falhar um deles mantém a tua sequência e não gasta nenhuma proteção. Aplica-se a todo o teu histórico.",
     "Finish all three daily quests to earn one freeze per Anki day, up to 3. One is used automatically for each ended day without reviews.": "Conclui as três missões diárias para ganhares uma proteção por dia Anki, até 3. Uma é usada automaticamente por cada dia terminado sem revisões.",
     "Turning this off removes freezes from your whole history, so the days they kept count as missed. Turning it back on restores them.": "Se a desativares, as proteções desaparecem de todo o teu histórico e os dias que salvaram contam como falhados. Se a voltares a ativar, elas regressam.",
     "Receive deck completion notifications": "Receber notificações de baralhos concluídos",
@@ -725,6 +733,11 @@ def _date_time(seconds):
 def _clock(ms):
     from aqt.qt import QDateTime, QLocale
     return _locale().toString(QDateTime.fromMSecsSinceEpoch(int(ms)).time(), QLocale.FormatType.ShortFormat)
+
+
+def _weekday(day):
+    """The name of `day`, from 1 for Monday to 7 for Sunday."""
+    return _locale().standaloneDayName(day)
 
 
 def _hour(hour):
