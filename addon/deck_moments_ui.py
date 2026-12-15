@@ -4,7 +4,7 @@ from enum import Enum, auto
 
 from aqt.qt import QCheckBox, QDialog, QLineEdit, QPushButton, QVBoxLayout, QWidget, Qt
 
-from . import deck_moments, deck_names, moment_share, share_ui
+from . import deck_moments, deck_names, share_ui
 from .language import tr
 
 _NAME_LIMIT = 120
@@ -72,17 +72,15 @@ class _Prompt:
             self._close()
             return
         api = self._api
-        self._run(lambda: (api.capabilities(), api.deck_settings()), self._available)
+        self._run(api.deck_settings, self._available)
 
     def _available(self, future):
         try:
-            features, settings = future.result()
+            settings = future.result()
         except Exception:
             self._close()
             return
-        reference = {"deck": {"id": self._record["id"], "name": "Deck"}}
-        if (not moment_share._supported(reference, features) or deck_moments._automatic(settings, self._record)
-                or not settings.get("recipients")):
+        if deck_moments._automatic(settings, self._record) or not settings.get("recipients"):
             self._close()
             return
         self._phase = _Phase.WAITING

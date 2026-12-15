@@ -34,7 +34,6 @@ from .client import (
     UNDO_WINDOW_MS,
     WINDOW_SQL,
     InsecureServer,
-    TWO_FACTOR,
     SecondFactor,
     ServerError,
     Client,
@@ -157,10 +156,14 @@ class _DownloadingUpdate:
     folder: tempfile.TemporaryDirectory
 
 
-@dataclass(frozen=True, eq=False)
+@dataclass(eq=False)
 class _WelcomeWait:
-    """Aki's greeting or the sign-in offer, waiting until `profile`'s screen is free."""
+    """One profile open owns the pending timers, dialogs and pause in moments."""
     profile: dict
+    dialog: object = None
+    held: bool = False
+    sign_in: bool = False
+    reminder: bool = False
 
 
 class _SettingsSync(Enum):
@@ -265,11 +268,9 @@ def sync_settings():
             if again:
                 sync_settings()
             return
-        if result is not None:
-            _apply_synced(snapshot, account, *result)
+        _apply_synced(snapshot, account, *result)
         current_api = client()
-        if (result is not None and "countdowns" in result[1]
-                and (current_api.base, current_api.user, current_api.token) == account):
+        if (current_api.base, current_api.user, current_api.token) == account:
             _offer_countdowns()
         if again:
             sync_settings()
@@ -1055,8 +1056,8 @@ def submit_account(values, finish):
     mw.taskman.run_in_background(work, done)
 
 
-def ask_account(url, dismiss=None):
-    return ui.account_dialog(mw, url, submit_account, state["companion"], dismiss=dismiss)
+def ask_account(url, dismiss=None, on_done=None):
+    return ui.account_dialog(mw, url, submit_account, state["companion"], dismiss=dismiss, on_done=on_done)
 
 
 def open_account():
@@ -1193,6 +1194,10 @@ def _welcome():
     profile = mw.pm.profile
     if profile is None:
         return
+    current = state["welcome"]
+    if current is not None and current.profile is profile:
+        return
+    _end_welcome()
     waiting = _WelcomeWait(profile)
     state["welcome"] = waiting
     QTimer.singleShot(0, lambda: _try_welcome(waiting))
@@ -1203,6 +1208,9 @@ def _try_welcome(waiting):
     if state["welcome"] is not waiting or mw.pm.profile is not waiting.profile:
         return
 
+    if waiting.dialog is not None:
+        return
+
     # A review resumes it from on_state_change when it ends; Anki's dialogs have no
     # closing hook, so check again shortly.
     if mw.state == "review":
@@ -1211,51 +1219,69 @@ def _try_welcome(waiting):
         QTimer.singleShot(WELCOME_RETRY_MS, lambda: _try_welcome(waiting))
         return
 
-    # The screen is free: offer once, with the account and stored state as they are now.
-    state["welcome"] = None
+    # Resume only on a fresh turn of the event loop, after Qt retires the previous modal.
+    def resume():
+        waiting.dialog = None
+        QTimer.singleShot(0, lambda: _try_welcome(waiting))
+
+    def greeted(choice):
+        if state["welcome"] is not waiting:
+            return
+        if choice is greeting.Choice.SIGN_IN and mw.pm.profile is waiting.profile:
+            waiting.sign_in = True
+            resume()
+        else:
+            waiting.dialog = None
+            _end_welcome()
+
+    def signed_in(answer):
+        if state["welcome"] is not waiting:
+            return
+        waiting.dialog = None
+        try:
+            if answer and mw.pm.profile is waiting.profile:
+                _finish_sign_in(answer)
+        finally:
+            if state["welcome"] is waiting:
+                if waiting.held:
+                    _end_welcome()
+                else:
+                    waiting.reminder = True
+                    resume()
+
     profile = waiting.profile
-    if greeting.state(mw.pm.meta) is greeting.State.PENDING:
-        _greet(profile)
-        return
-    _offer_sign_in(profile)
-
-    # The optimize reminder waits for a profile open without the greeting, as on Android.
-    if mw.pm.profile is profile:
-        optimize_reminder_ui.offer(mw, config(), save_config)
-
-
-def _offer_sign_in(profile):
-    """This profile's one sign-in offer, while no account is set."""
     settings = config()
-    if profile.get(SIGN_IN_OFFER_KEY) or settings.get("user"):
-        return
-    profile[SIGN_IN_OFFER_KEY] = True
-    answer = ask_account(settings.get("url", ""), dismiss=tr("Not now"))
-    if answer and mw.pm.profile is profile:
-        _finish_sign_in(answer)
+    if waiting.sign_in:
+        if client().configured:
+            _end_welcome()
+        else:
+            waiting.dialog = ask_account(settings.get("url", ""), on_done=signed_in)
+    elif greeting.state(mw.pm.meta) is greeting.State.PENDING:
+        # Remember before showing, even if the player switches profiles with Aki open.
+        greeting.remember(mw.pm.meta, greeting.State.SHOWN)
+        account = greeting.Account.SIGNED_IN if client().configured else greeting.Account.SIGNED_OUT
+        if account is greeting.Account.SIGNED_OUT:
+            profile[SIGN_IN_OFFER_KEY] = True
+        _moments._hold()
+        waiting.held = True
+        waiting.dialog = greeting.ask(mw, account, greeted)
+    elif not waiting.reminder and not profile.get(SIGN_IN_OFFER_KEY) and not settings.get("user"):
+        profile[SIGN_IN_OFFER_KEY] = True
+        waiting.dialog = ask_account(settings.get("url", ""), dismiss=tr("Not now"), on_done=signed_in)
+    else:
+        _end_welcome()
+        optimize_reminder_ui.offer(mw, settings, save_config)
 
 
 def _end_welcome():
-    """Profile close: a waiting greeting or sign-in offer waits for the next profile open."""
+    """Invalidate callbacks before rejecting a dialog, which emits finished immediately."""
+    waiting = state["welcome"]
     state["welcome"] = None
-
-
-def _greet(profile):
-    """Aki's greeting. Signed out, it is this profile's sign-in offer."""
-    # Remembered before showing, so a crash or a second profile open never shows it twice.
-    greeting.remember(mw.pm.meta, greeting.State.SHOWN)
-    account = greeting.Account.SIGNED_IN if client().configured else greeting.Account.SIGNED_OUT
-    if account is greeting.Account.SIGNED_OUT:
-        profile[SIGN_IN_OFFER_KEY] = True
-
-    # Moments wait until the greeting closes.
-    _moments._hold()
-    choice = greeting.ask(mw, account)
-    if choice is greeting.Choice.SIGN_IN and mw.pm.profile is profile:
-        answer = ask_account(config().get("url", ""))
-        if answer and mw.pm.profile is profile:
-            _finish_sign_in(answer)
-    _moments._release()
+    if waiting is not None:
+        if waiting.dialog is not None:
+            waiting.dialog.reject()
+        if waiting.held:
+            _moments._release()
 
 
 def save_mood_debug(values):
@@ -1279,7 +1305,7 @@ def open_settings():
         mw, config(), test_connection, upload_everything, state["companion"], ask_account,
         extra=settings_sections, on_manage=_manage_account,
         on_decks=open_deck_notifications, on_privacy=_open_privacy, on_countdowns=open_countdowns,
-        on_two_factor=_open_two_factor if home.server_has(client(), TWO_FACTOR) else None,
+        on_two_factor=_open_two_factor,
         on_debug=open_mood_debug,
     )
     if values is None:
@@ -1350,6 +1376,18 @@ def settings_sections(dialog, groups):
             return
         state["polling"] = None
         poll(quiet=True)
+
+    if api.configured and "display_name" in (home.known_features(api) or ()):
+        def renamed(display):
+            if not target.current(client()):
+                return
+            profile = state["profile"]
+            if isinstance(profile, dict) and profile.get("user") == api.name:
+                profile["display"] = display
+            changed()
+            redraw()
+
+        ui.display_name_section(dialog, groups["account"], mw.taskman, api, lambda: target.current(client()), renamed)
 
     finishes = [found for found in (
         preferences.section(

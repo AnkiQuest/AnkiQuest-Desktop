@@ -33,6 +33,11 @@ class Server(BaseHTTPRequestHandler):
             self.answer(409, {"error": "That username is taken."})
         elif self.path == "/api/accounts":
             self.answer(201, {"user": body["user"], "display": body.get("display", body["user"]), "token": "first-token"})
+        elif self.path == "/api/display-name/ana":
+            if body["display"] == "reserved":
+                self.answer(400, {"error": "Choose a different name."})
+            else:
+                self.answer(200, {"display": body["display"].strip() or "ana"})
         elif self.path.startswith("/api/social/") and Server.social is Server.Social.DROP:
             self.close_connection = True
         elif self.path.startswith("/api/social/"):
@@ -63,7 +68,9 @@ class Server(BaseHTTPRequestHandler):
     social = Social.ANSWER
 
     def do_GET(self):
-        if self.path == "/api/capabilities" and not Server.old_server:
+        if self.path == "/api/accounts/ana":
+            self.answer(200, {"user": "ana", "display": "Ana"})
+        elif self.path == "/api/capabilities" and not Server.old_server:
             self.answer(200, {"version": 1, "features": ["share_cards", "wins", 3], "public_url": "https://anki.example.test"})
         else:
             self.answer(404, None)
@@ -94,6 +101,19 @@ class AccountTests(unittest.TestCase):
 
     def setUp(self):
         Server.received.clear()
+
+    def test_display_name_uses_the_signed_in_account_and_keeps_its_identity(self):
+        api = self.client.Client(self.base, "ana", "device-token", "es")
+        self.assertEqual(api.display_name(), "Ana")
+        self.assertEqual(api.set_display_name("Ana María"), "Ana María")
+        self.assertEqual(Server.received, [("/api/display-name/ana", {"display": "Ana María"})])
+        self.assertEqual(Server.headers[-1]["Authorization"], "Bearer device-token")
+        self.assertEqual(api.set_display_name(""), "ana")
+        with self.assertRaises(self.client.ServerError) as refused:
+            api.set_display_name("reserved")
+        self.assertEqual(refused.exception.message, "Choose a different name.")
+        self.assertEqual((api.user, api.token), ("ana", "device-token"))
+        self.assertIsNone(self.client.Client(self.base, "configured", "token").display_name())
 
     def test_signing_in_trades_the_password_for_a_device_token(self):
         answer = self.client.sign_in(self.base, "ana", "right password", "Anki desktop (Linux)")
@@ -145,12 +165,11 @@ class AccountTests(unittest.TestCase):
 
     def test_capabilities_are_read_and_an_older_server_refuses(self):
         api = self.client.Client(self.base, "ana", "device-token")
-        self.assertEqual(frozenset({"share_cards", "wins"}), api.capabilities())
         self.assertEqual((frozenset({"share_cards", "wins"}), "https://anki.example.test"), api.server_info())
         Server.old_server = True
         try:
             with self.assertRaises(self.client.ServerError):
-                api.capabilities()
+                api.server_info()
         finally:
             Server.old_server = False
 

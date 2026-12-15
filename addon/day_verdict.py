@@ -45,7 +45,7 @@ def _count(value):
 
 def _server(rules, server):
     """The profile as the library's ServerDay, or None when it lacks what the rule needs: today's
-    `starts_at` and `time_ms` (a server older than this add-on), or names a `streak_state` the
+    `starts_at` and `time_ms`, or names a `streak_state` the
     rule does not know. A profile without `streak_state` has counted nothing today: pending."""
     today = server.get("today") if isinstance(server.get("today"), dict) else {}
     starts, time_ms = _int(today.get("starts_at")), _int(today.get("time_ms"))
@@ -78,7 +78,7 @@ def _name(value):
 def verdict(server, pending, now_ms):
     """Today's verdict from `server` (the last profile) and `pending`, reviews the collection
     holds as dicts with `id` and `time_ms`; None when there is no profile, its day has ended, it
-    lacks today's `starts_at` and `time_ms` (a server older than this add-on), names an unknown
+    lacks today's `starts_at` and `time_ms`, names an unknown
     streak state, or the rules library cannot be loaded.
 
     A pending review without `time_ms` is an observed answer (AnkiQuest Lite); the add-on's own

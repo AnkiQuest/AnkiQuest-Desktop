@@ -40,8 +40,19 @@ class SettingsMenu(unittest.TestCase):
     def saved_callback(self):
         with patch.object(self.addon.preferences, "section", return_value=None) as section, \
                 patch.object(self.addon.sharing, "section", return_value=None):
-            self.addon.settings_sections(Mock(), {"sharing": Mock()})
+            self.addon.settings_sections(Mock(), {"sharing": Mock(), "account": Mock()})
             return section.call_args.kwargs["on_saved"]
+
+    def test_display_name_needs_current_server(self):
+        editor = self.addon.ui.display_name_section = Mock()
+        for cached in (None, ("https://other.test", {"display_name"}), (self.api.base, set())):
+            with self.subTest(cached=cached), patch.dict(self.addon.home.local, capabilities=cached):
+                self.saved_callback()
+                editor.assert_not_called()
+
+        with patch.dict(self.addon.home.local, capabilities=(self.api.base, {"display_name"})):
+            self.saved_callback()
+            editor.assert_called_once()
 
     def test_friends_menu_opens_the_native_window(self):
         connections = self.addon.QAction.return_value.triggered.connect.call_args_list

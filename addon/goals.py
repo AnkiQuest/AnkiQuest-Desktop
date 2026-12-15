@@ -27,7 +27,7 @@ LEGACY_KEYS = ("goal_mode", "goal_backlog_percent", "goal_cards", "goal_minutes"
 LEGACY_DEFAULT = (BACKLOG, 10)
 PERCENT_DAYS = {5: 60, 10: 30, 20: 14, 34: 7, 100: 1}
 
-MINIMUM, GOAL, BOTH = "minimum", "goal", "both"
+MINIMUM = "minimum"
 
 Load = namedtuple("Load", "day studied_cards minutes due_today backlog")
 Plan = namedtuple("Plan", "mode value since chosen")
@@ -225,39 +225,13 @@ def remembered_streak_minutes(profile, stored, account):
     return 0, stored
 
 
-def celebration(current, shown):
-    """Which celebration `current` earned that was not `shown` yet today."""
-    minimum = current.minimum_done and MINIMUM not in shown
-    reached = current.goal_done and GOAL not in shown
-    if minimum and reached:
-        return BOTH
-    if reached:
-        return GOAL
-    if minimum:
-        return MINIMUM
-    return None
-
-
-def claim(current, stored, server_goal=False):
-    """The celebration earned since the last one shown, and the record marking it shown.
-
-    With `server_goal` the server celebrates the daily goal as a win of its own, so only the
-    streak is celebrated here; the goal popup is the fallback for servers without wins.
-    """
+def claim(current, stored):
+    """The streak celebration earned since the last one shown (MINIMUM or None), and the record
+    marking it shown. The server celebrates the daily goal as a win of its own."""
     stored = stored if isinstance(stored, dict) else {}
-    shown = set()
-    if stored.get("day") == current.day:
-        shown = {name for name in (MINIMUM, GOAL) if stored.get(name)}
-    if server_goal:
-        shown.add(GOAL)
-    earned = celebration(current, shown)
-    if earned is None:
+    if not current.minimum_done or (stored.get("day") == current.day and stored.get(MINIMUM)):
         return None, stored
-    return earned, {
-        "day": current.day,
-        MINIMUM: MINIMUM in shown or earned != GOAL,
-        GOAL: GOAL in shown or earned != MINIMUM,
-    }
+    return MINIMUM, {"day": current.day, MINIMUM: True}
 
 
 def to_report(current, account, server_day, stored):
@@ -462,19 +436,11 @@ def minimum_text(current, translate=lambda value: value):
     return translate("Any review today keeps your streak going.")
 
 
-def celebration_title(earned, translate=lambda value: value):
-    return translate("Streak secured! 🔥") if earned == MINIMUM else translate("Daily goal reached! 🎉")
-
-
-def celebration_text(earned, current, translate=lambda value: value):
+def celebration_text(current, translate=lambda value: value):
     minimum = minimum_text(current, translate)
-    if earned == MINIMUM:
-        if current.goal is None or current.goal_done:
-            return minimum
-        return translate("%s Next up, your daily goal: %s so far.") % (minimum, progress_text(current, translate))
-    if earned == GOAL:
-        return translate("You reached today’s goal: %s.") % progress_text(current, translate)
-    return translate("%s And you reached today’s goal: %s.") % (minimum, progress_text(current, translate))
+    if current.goal is None or current.goal_done:
+        return minimum
+    return translate("%s Next up, your daily goal: %s so far.") % (minimum, progress_text(current, translate))
 
 
 def time_text(seconds, translate=lambda value: value):

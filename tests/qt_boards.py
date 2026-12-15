@@ -21,11 +21,9 @@ class Boards(unittest.TestCase):
         self.mw = main_window(queue(self.tasks))
         self.api = client.Client("https://quest.test", "hill", "secret")
         self.api._request = self.request
-        self.api.server_info = Mock(return_value=(frozenset({"global_leaderboard_hide"}), None))
         self.addon = SimpleNamespace(mw=self.mw, client=lambda: self.api)
         self.pictures = SimpleNamespace(_get=Mock(return_value=None), _load=Mock())
         self.choose = Mock()
-        self.settings = {"global_leaderboard": True}
         ui.board_data._remember(self.mw.pm.profile, self.api, ui.board_data._Query("day", "global"))
         self.window = ui._Window(self.addon, self.pictures, self.choose)
         self.window._dialog.show()
@@ -39,8 +37,6 @@ class Boards(unittest.TestCase):
     def request(self, path, body=None):
         self.calls.append((path, body))
         route, query = urlsplit(path).path, parse_qs(urlsplit(path).query)
-        if route.startswith("/api/decks/"):
-            return self.settings
         if route.startswith("/api/social/"):
             return {"groups": [{"id": 3, "name": "Study <together>"}]}
         if route.startswith("/api/leaderboard/hidden/"):
@@ -165,16 +161,14 @@ class Boards(unittest.TestCase):
         self.window._load()
         self.assertEqual([], self.tasks)
 
-    def test_an_offline_board_retries_and_an_old_server_hides_global(self):
+    def test_an_offline_board_retries(self):
         self.finish(error=OSError("offline"))
         self.assertTrue(self.window._refresh.isEnabled())
         self.assertIn("offline", self.window._status.text())
-        self.settings = {}
         self.window._refresh.click()
         self.finish()
-        self.assertEqual(-1, self.window._scopes.findData("global"))
-        self.assertEqual("friends", self.window._scopes.currentData())
-        self.assertFalse(self.window._tabs.isTabVisible(2))
+        self.assertEqual("global", self.window._scopes.currentData())
+        self.assertTrue(self.window._tabs.isTabVisible(2))
 
 
 if __name__ == "__main__":

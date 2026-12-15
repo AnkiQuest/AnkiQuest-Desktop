@@ -16,7 +16,6 @@ from addon_loader import load_in_package
 from qt_support import app, complete
 
 ui = load_in_package("moments_qt", "moments_ui")
-OUTDATED = load_in_package("moments_qt", "client").OUTDATED
 ui.tr = ui.conquests_ui.tr = ui.share_ui.tr = lambda text: text
 
 
@@ -26,7 +25,7 @@ class Moments(unittest.TestCase):
                       "label": None, "told": False, "friends": 2, "win": 7}
         self.requests, self.tasks = [], []
         self.defer = False
-        self.api = SimpleNamespace(configured=True, base="https://quest.test", user="sam", token="token", capabilities=frozenset,
+        self.api = SimpleNamespace(configured=True, base="https://quest.test", user="sam", token="token",
                                    deck_settings=lambda: {"celebrations": True}, _request=self.request)
         self.mw = QWidget()
         self.mw.state = "review"
@@ -330,35 +329,6 @@ class Moments(unittest.TestCase):
         control._remove.click()
         self.assertIn(("/api/conquests/sam/50/label", None, "DELETE"), self.requests)
 
-    def test_an_older_server_asks_for_an_update_instead_of_a_direct_tell(self):
-        # The stand-in server lists no share_moments.
-        control = self.conquest()
-        control._tell.click()
-        self.flush()
-        self.assertEqual(OUTDATED, self.presenter._card._status.text())
-        self.assertFalse(any(path.endswith("/tell") for path, _body, _method in self.requests))
-        control._share.click()
-        self.flush()
-        self.assertEqual(OUTDATED, self.presenter._card._status.text())
-        self.assertFalse(control._options.isVisible())
-
-    def test_unreadable_capabilities_say_why_sharing_failed(self):
-        self.api.capabilities = Mock(side_effect=OSError("offline"))
-        control = self.conquest()
-        control._tell.click()
-        self.flush()
-        self.assertEqual("Couldn't share it (offline).", self.presenter._card._status.text())
-
-    def test_offline_share_still_opens_the_local_actions(self):
-        # Copy and save need no server, so a failed capability lookup must not hide them.
-        self.api.capabilities = Mock(side_effect=OSError("offline"))
-        control = self.conquest()
-        control._share.click()
-        self.flush()
-        self.assertEqual("Couldn't share it (offline).", self.presenter._card._status.text())
-        self.assertTrue(control._options.isVisible())
-        self.assertFalse(any(path.endswith("/tell") for path, _body, _method in self.requests))
-
     def test_undo_uses_the_conquest_endpoint_and_conflict_closes_the_window(self):
         self.found.update(told=True, undo_until=int(time.time() * 1000) + 60_000)
         control = self.conquest()
@@ -491,7 +461,6 @@ class Moments(unittest.TestCase):
         self.assertNotIn(" in ", control._win()["body"])
 
     def test_unlock_and_conquest_shares_open_the_recipient_picker(self):
-        self.api.capabilities = lambda: {"share_moments", "share_undo_send"}
         request = self.api._request
         self.api._request = lambda path, body=None, method=None: (
             {"friends": [{"user": "ana", "display": "Ana"}], "groups": []}
@@ -522,7 +491,6 @@ class Moments(unittest.TestCase):
             opened.close()
 
     def test_share_loading_survives_selecting_another_moment(self):
-        self.api.capabilities = lambda: {"share_moments", "share_undo_send"}
         request = self.api._request
         self.api._request = lambda path, body=None, method=None: (
             {"friends": [{"user": "ana", "display": "Ana"}], "groups": []}
@@ -545,8 +513,7 @@ class Moments(unittest.TestCase):
             opened.close()
 
     def completion(self):
-        self.api.capabilities = Mock(return_value={"share_moments", "share_deck_moment", "share_undo_send"})
-        self.api.deck_settings = lambda: {"celebrations": True, "decks": [], "recipients": [{"user": "ana"}]}
+        self.api.deck_settings = Mock(return_value={"celebrations": True, "decks": [], "recipients": [{"user": "ana"}]})
         summary = {"reviews": 2, "minutes": 1, "remaining": 0, "finished_at": int(time.time() * 1000), "day": "2026-11-16",
                    "deck": {"id": "5", "path": "01 Languages::Spanish::Animals"}}
         self.offer(dict(self.item("session:50", "session"), local=True, summary=summary), summary)
@@ -575,7 +542,6 @@ class Moments(unittest.TestCase):
     def test_deck_prompt_without_recap(self):
         module = ui.deck_moments_ui
         self.addon.config = lambda: {"session_summary": False}
-        self.api.capabilities = Mock(return_value={"share_moments", "share_deck_moment"})
         self.api.deck_settings = lambda: {"decks": [], "recipients": [{"user": "ana"}]}
         summary = {"reviews": 2, "finished_at": int(time.time() * 1000), "day": "2026-11-16",
                    "deck": {"id": "5", "path": "Spanish::Animals"}}
@@ -614,7 +580,6 @@ class Moments(unittest.TestCase):
 
     def test_new_win_waits_for_deck(self):
         module = ui.deck_moments_ui
-        self.api.capabilities = Mock(return_value={"share_moments", "share_deck_moment"})
         self.api.deck_settings = lambda: {"celebrations": True, "decks": [], "recipients": [{"user": "ana"}]}
         summary = {"reviews": 2, "minutes": 1, "remaining": 0, "finished_at": int(time.time() * 1000), "day": "2026-11-16",
                    "deck": {"id": "5", "path": "Spanish"}}
@@ -677,7 +642,6 @@ class Moments(unittest.TestCase):
             while self.tasks:
                 complete(self.tasks.pop(0))
             checked.assert_not_called()
-            self.api.capabilities.assert_not_called()
 
     def test_recap_optout_keeps_deck(self):
         module = ui.deck_moments_ui
@@ -719,7 +683,6 @@ class Moments(unittest.TestCase):
             while self.tasks:
                 complete(self.tasks.pop(0))
             checked.assert_not_called()
-            self.api.capabilities.assert_not_called()
         self.presenter._clear()
 
     def test_completed_deck_stays_hidden_when_unavailable(self):
@@ -727,7 +690,6 @@ class Moments(unittest.TestCase):
         with patch.object(module.deck_moments, "_finished", return_value=None):
             control = self.completion()
         self.assertFalse(control._widget.isVisible())
-        self.api.capabilities.assert_not_called()
 
     def test_completed_deck_check_stops_when_study_resumes(self):
         module = ui.deck_moments_ui
@@ -738,11 +700,10 @@ class Moments(unittest.TestCase):
             while self.tasks:
                 complete(self.tasks.pop(0))
             checked.assert_not_called()
-            self.api.capabilities.assert_not_called()
 
-    def test_old_server_and_automatic_decks_keep_the_existing_recap(self):
+    def test_automatic_decks_keep_the_existing_recap(self):
         module = ui.deck_moments_ui
-        for kind in ("old", "automatic", "opted_out"):
+        for kind in ("automatic", "opted_out"):
             self.presenter._clear()
             self.mw.state = "review"
             self.defer = True
@@ -750,9 +711,7 @@ class Moments(unittest.TestCase):
                 module.deck_moments._prompts(self.mw.pm.profile, self.api)["muted"] = True
             with patch.object(module.deck_moments, "_finished", side_effect=lambda _col, record, _at: record):
                 control = self.completion()
-                if kind == "old":
-                    self.api.capabilities.return_value = {"share_moments"}
-                elif kind == "automatic":
+                if kind == "automatic":
                     self.api.deck_settings = lambda: {"celebrations": True, "recipients": [{"user": "ana"}],
                                                      "decks": [{"id": "5", "enabled": True, "recipients": ["ana"]}]}
                 while self.tasks:

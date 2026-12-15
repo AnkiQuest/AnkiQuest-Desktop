@@ -13,7 +13,7 @@ CASES = json.loads((Path(__file__).parent / "fixtures/share_targets.json").read_
 
 
 class Choices(unittest.TestCase):
-    def test_old_notice_and_deck_need_their_capabilities(self):
+    def test_old_notice_and_deck_send_their_reference(self):
         for win, feature, reference in (
             ({"notification": 42}, "share_notification", {"notification": 42}),
             ({"deck": {"id": "7", "name": "My Japanese"}}, "share_deck_moment",
@@ -21,9 +21,6 @@ class Choices(unittest.TestCase):
         ):
             with self.subTest(feature=feature):
                 self.assertEqual(reference, model._moment(win))
-                self.assertFalse(model._supported(win, {"share_moments"}))
-                self.assertFalse(model._supported(win, {feature}))
-                self.assertTrue(model._supported(win, {"share_moments", feature}))
                 api = SimpleNamespace(user="hill", _request=Mock(return_value={
                     "recipients": 1, "win": 17, "undo_until": 1900000000000}))
                 chosen = model._Picked((model._Target(model._Kind.FRIEND, "cerro", "Cerro"),))
@@ -53,24 +50,15 @@ class Choices(unittest.TestCase):
             "note": "A good study week"})
         self.assertEqual(model._Sent(1, 17, 1900000000000), sent)
 
-    def test_place_needs_capability(self):
-        features = {"share_moments"}
-        api = SimpleNamespace(user="hill", capabilities=lambda: features,
-                              _request=Mock(return_value={"friends": [], "groups": []}))
-        with self.assertRaises(model.Outdated):
-            model._load(api, {"place": 2}, [])
-        api._request.assert_not_called()
-        features.add("share_place")
+    def test_a_place_loads_the_recipients(self):
+        api = SimpleNamespace(user="hill", _request=Mock(return_value={"friends": [], "groups": []}))
         self.assertEqual((), model._load(api, {"place": 2}, []))
         api._request.assert_called_once()
-        features.remove("share_moments")
-        with self.assertRaises(model.Outdated):
-            model._load(api, {"place": 2}, [])
 
     def test_a_win_without_a_reference_offers_only_the_exports(self):
-        api = SimpleNamespace(user="hill", capabilities=Mock(), _request=Mock())
+        api = SimpleNamespace(user="hill", _request=Mock())
         self.assertIsNone(model._load(api, {"title": "Level 4!"}, []))
-        api.capabilities.assert_not_called()
+        api._request.assert_not_called()
 
     def test_shared_order_and_group_membership(self):
         for case in CASES["order"]:
