@@ -357,11 +357,15 @@ class Settings(unittest.TestCase):
         answers = []
         for button in ("Try again", "Later"):
             QTimer.singleShot(0, lambda button=button: interact(button))
-            answers.append(ui.ask_profile_retry(None))
+            answers.append(ui.ask_profile_retry(None, ui.Profile.PRIVATE))
+        for button in ("Make public", "Later"):
+            QTimer.singleShot(0, lambda button=button: interact(button))
+            answers.append(ui.ask_profile_retry(None, ui.Profile.PUBLIC))
         if errors:
             raise errors[0]
         self.assertIn("did not save your Public profile choice", texts[0])
-        self.assertEqual([True, False], answers)
+        self.assertIn("Make public", texts[2])
+        self.assertEqual([True, False, True, False], answers)
 
     def test_sync_switch_is_on_by_default_and_saved_for_this_device(self):
         def turn_off(dialog):

@@ -1088,8 +1088,7 @@ def _finish_sign_in(answer):
     # Other accounts' kept answers wait until the player signs in to them again.
     if profile_choice.KEY in answer:
         _keep_profile_choice(client(), answer[profile_choice.KEY])
-    if _profile_choice(client()) is not None and ui.ask_profile_retry(mw):
-        _send_profile_choice(_Retry.ASK)
+    _ask_profile_retry(client())
     state["profile"] = None
     state["place"] = None
     state["companion"], state["companion_account"] = "aki", None
@@ -1110,10 +1109,21 @@ def _keep_profile_choice(api, kept):
     save_config({profile_choice.KEY: profile_choice.replace(config().get(profile_choice.KEY), api, kept)})
 
 
+def _ask_profile_retry(api):
+    """Confirm the same choice for the same session, even if the dialog outlives it."""
+    profile = _profile_choice(api)
+    if profile is not None and ui.ask_profile_retry(mw, profile):
+        if home.account(client()) == home.account(api) and _profile_choice(api) is profile:
+            _send_profile_choice(_Retry.ASK)
+
+
 def _send_profile_choice(retry):
     """Sends the kept "Public profile" answer and forgets it once the server has it."""
     api = client()
     profile = _profile_choice(api)
+    # A later choice on another device may have made this profile private.
+    if profile is profile_choice.Profile.PUBLIC and retry is not _Retry.ASK:
+        return
     account = _account_id(api)
     if profile is None or state["visibility"].waiting(account, visibility.Kind.AUTOMATIC):
         return
@@ -1131,8 +1141,8 @@ def _send_profile_choice(retry):
             return
         except Exception as error:
             print("ankiquest public profile:", error)
-            if show_result and ui.ask_profile_retry(mw):
-                _send_profile_choice(retry)
+            if show_result and _profile_choice(api) is profile:
+                _ask_profile_retry(api)
             return
 
         # Forget it only if it is still this account's answer.
