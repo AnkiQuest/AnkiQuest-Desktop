@@ -110,9 +110,9 @@ jobs:
           cache-dependency-path: |
             tests/requirements-anki-26.9.4.txt
             tests/requirements-timezone.txt
+      - uses: AnkiQuest/Infra/.github/actions/ubuntu-archive@master
       - name: Install Anki and Qt
         run: |
-          bash .github/scripts/ubuntu-archive.sh
           sudo apt-get install -y -qq libegl1 libgl1 libxkbcommon0 libfontconfig1 libnss3 libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxkbfile1 libasound2t64
           python -m pip install -r tests/requirements-anki-26.9.4.txt
       - name: Build the add-on packager
@@ -218,9 +218,9 @@ jobs:
           cache-dependency-path: |
             tests/requirements-anki-26.9.4.txt
             tests/requirements-timezone.txt
+      - uses: AnkiQuest/Infra/.github/actions/ubuntu-archive@master
       - name: Install Anki and Qt
         run: |
-          bash .github/scripts/ubuntu-archive.sh
           sudo apt-get install -y -qq libegl1 libgl1 libxkbcommon0 libfontconfig1 libnss3 libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxkbfile1 libasound2t64
           python -m pip install -r tests/requirements-anki-26.9.4.txt
       - name: Restore the Art release download
