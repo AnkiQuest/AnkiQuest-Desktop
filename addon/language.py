@@ -1808,6 +1808,7 @@ PORTUGUESE.update({
 # Scoped boards and private hiding.
 SPANISH.update({
     "Global": "Global", "Leaderboard scope": "Grupo de la clasificación",
+    "Everyone you know": "Todos tus contactos",
     "you, not shown to others": "tú, no visible para los demás",
     "Place": "Puesto", "Level": "Nivel", "Streak": "Racha",
     "Hidden players": "Jugadores ocultos", "Hide for me": "Ocultar para mí", "Show again": "Volver a mostrar",
@@ -1819,6 +1820,7 @@ SPANISH.update({
 })
 GERMAN.update({
     "Global": "Global", "Leaderboard scope": "Gruppe der Rangliste",
+    "Everyone you know": "Alle, die du kennst",
     "you, not shown to others": "du, für andere unsichtbar",
     "Place": "Platz", "Level": "Stufe", "Streak": "Serie",
     "Hidden players": "Ausgeblendete Spieler", "Hide for me": "Für mich ausblenden", "Show again": "Wieder anzeigen",
@@ -1830,6 +1832,7 @@ GERMAN.update({
 })
 FRENCH.update({
     "Global": "Mondial", "Leaderboard scope": "Groupe du classement",
+    "Everyone you know": "Toutes tes connaissances",
     "you, not shown to others": "toi, invisible pour les autres",
     "Place": "Place", "Level": "Niveau", "Streak": "Série",
     "Hidden players": "Joueurs masqués", "Hide for me": "Masquer pour moi", "Show again": "Afficher à nouveau",
@@ -1841,6 +1844,7 @@ FRENCH.update({
 })
 PORTUGUESE.update({
     "Global": "Global", "Leaderboard scope": "Grupo da classificação",
+    "Everyone you know": "Todas as pessoas que conheces",
     "you, not shown to others": "tu, invisível para os outros",
     "Place": "Posição", "Level": "Nível", "Streak": "Sequência",
     "Hidden players": "Jogadores ocultos", "Hide for me": "Ocultar para mim", "Show again": "Mostrar novamente",

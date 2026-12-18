@@ -146,7 +146,7 @@ class _Window:
             self._scopes.blockSignals(True)
             self._scopes.clear()
             for key, title in self._board.scopes:
-                self._scopes.addItem(tr(title) if key in ("friends", "global") else title, key)
+                self._scopes.addItem(tr(title) if key in ("friends", "global", "known") else title, key)
             self._scopes.setCurrentIndex(self._scopes.findData(self._query.scope))
             self._scopes.blockSignals(False)
             self._tabs.setTabVisible(2, True)
