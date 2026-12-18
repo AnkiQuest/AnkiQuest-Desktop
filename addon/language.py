@@ -1920,10 +1920,6 @@ SPANISH.update({
     "Decline": "Rechazar",
     "Leave goal": "Salir del objetivo",
     "End goal for everyone": "Terminar el objetivo para todos",
-    "invited": "invitado",
-    "accepted": "aceptado",
-    "declined": "rechazado",
-    "left": "abandonó"
 })
 GERMAN.update({
     "Friends and groups": "Freunde und Gruppen",
@@ -1993,10 +1989,6 @@ GERMAN.update({
     "Decline": "Ablehnen",
     "Leave goal": "Ziel verlassen",
     "End goal for everyone": "Ziel für alle beenden",
-    "invited": "eingeladen",
-    "accepted": "angenommen",
-    "declined": "abgelehnt",
-    "left": "verlassen"
 })
 FRENCH.update({
     "Friends and groups": "Amis et groupes",
@@ -2066,10 +2058,6 @@ FRENCH.update({
     "Decline": "Refuser",
     "Leave goal": "Quitter l’objectif",
     "End goal for everyone": "Terminer l’objectif pour tous",
-    "invited": "invité",
-    "accepted": "accepté",
-    "declined": "refusé",
-    "left": "a quitté"
 })
 PORTUGUESE.update({
     "Friends and groups": "Amigos e grupos",
@@ -2139,10 +2127,6 @@ PORTUGUESE.update({
     "Decline": "Recusar",
     "Leave goal": "Sair do objetivo",
     "End goal for everyone": "Terminar o objetivo para todos",
-    "invited": "convidado",
-    "accepted": "aceite",
-    "declined": "recusado",
-    "left": "saiu"
 })
 
 # Durable activity counts, filters and pagination.

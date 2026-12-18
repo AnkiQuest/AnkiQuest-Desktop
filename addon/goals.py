@@ -12,6 +12,7 @@ Callers hand in the collection and the client; language.py owns display formatti
 import math
 from collections import namedtuple
 from .day_verdict import UNVERIFIED
+from .heatmap import int_or
 from .language import plural
 
 OFF, BACKLOG, CARDS, MINUTES = "off", "backlog", "cards", "minutes"
@@ -22,10 +23,6 @@ PRESET_DAYS = (7, 14, 30, 60)
 DEFAULT_SECONDS_PER_CARD = 8
 FORECAST_DAYS = 7
 ANSWER_WINDOW_DAYS = 30
-
-LEGACY_KEYS = ("goal_mode", "goal_backlog_percent", "goal_cards", "goal_minutes")
-LEGACY_DEFAULT = (BACKLOG, 10)
-PERCENT_DAYS = {5: 60, 10: 30, 20: 14, 34: 7, 100: 1}
 
 MINIMUM = "minimum"
 
@@ -75,19 +72,12 @@ class Status(namedtuple("Status", "day minutes streak_minutes studied_cards mode
         return bool(self.reached) or (self.progress > 0 and self.progress >= self.goal.target)
 
 
-def _int(value, default):
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return default
-
-
 def clamp(mode, value):
     """`value` within `mode`'s range, or the mode's default when it is missing."""
     if mode not in RANGES:
         return None
     low, high = RANGES[mode]
-    return max(low, min(high, _int(value, DEFAULTS[mode])))
+    return max(low, min(high, int_or(value, DEFAULTS[mode])))
 
 
 def default_plan(today):
@@ -99,8 +89,8 @@ def plan(answer, today, chosen=None):
     if not isinstance(answer, dict) or answer.get("mode") not in MODES:
         return default_plan(today)
     mode = answer["mode"]
-    value = clamp(mode, answer.get("value")) if mode != OFF else _int(answer.get("value"), 0) or None
-    since = _int(answer.get("since"), today)
+    value = clamp(mode, answer.get("value")) if mode != OFF else int_or(answer.get("value"), 0) or None
+    since = int_or(answer.get("since"), today)
     picked = answer.get("chosen", chosen)
     return Plan(mode, value, since, bool(picked))
 
@@ -176,10 +166,10 @@ def served(profile, found, today):
     view = (profile or {}).get("goal")
     if not isinstance(view, dict) or view.get("mode") != found.mode:
         return None, False
-    if view.get("day") is not None and _int(view.get("day"), None) != today:
+    if view.get("day") is not None and int_or(view.get("day"), None) != today:
         return None, False
     progress = view.get("progress")
-    return (_int(progress, None) if progress is not None else None), bool(view.get("reached"))
+    return (int_or(progress, None) if progress is not None else None), bool(view.get("reached"))
 
 
 def status(load, found, today, stored, streak_minutes, profile=None, verdict=None):
@@ -194,22 +184,6 @@ def status(load, found, today, stored, streak_minutes, profile=None, verdict=Non
     ), record, restart
 
 
-def legacy_goal(config):
-    """A goal picked in an older add-on's settings, as a `PUT /api/goal` body; None when there is
-    none, or it was left at the old default."""
-    mode = config.get("goal_mode")
-    if mode not in MODES:
-        return None
-    percent = _int(config.get("goal_backlog_percent"), LEGACY_DEFAULT[1])
-    if mode == BACKLOG and percent == LEGACY_DEFAULT[1]:
-        return None
-    if mode == BACKLOG:
-        return {"mode": BACKLOG, "value": PERCENT_DAYS.get(percent, DEFAULTS[BACKLOG])}
-    if mode == OFF:
-        return {"mode": OFF}
-    return {"mode": mode, "value": clamp(mode, config.get("goal_" + mode))}
-
-
 def remembered_streak_minutes(profile, stored, account):
     """The server's streak minimum for `account`, kept so it is known offline.
 
@@ -218,10 +192,10 @@ def remembered_streak_minutes(profile, stored, account):
     stored = stored if isinstance(stored, dict) else {}
     today = (profile or {}).get("today")
     if isinstance(today, dict) and "streak_minutes" in today:
-        minutes = max(0, _int(today.get("streak_minutes"), 0))
+        minutes = max(0, int_or(today.get("streak_minutes"), 0))
         return minutes, {"account": list(account), "minutes": minutes}
     if stored.get("account") == list(account):
-        return max(0, _int(stored.get("minutes"), 0)), stored
+        return max(0, int_or(stored.get("minutes"), 0)), stored
     return 0, stored
 
 

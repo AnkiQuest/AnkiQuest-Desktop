@@ -54,7 +54,7 @@ Today also shows saved freezes, a freeze earned today and your latest weekly rec
 
 **History** and **View progress** open a native Progress window: choose a year of uploaded study days or inspect records in the other tab. Each day keeps the server's met, short, frozen, skipped or no-study label. Refresh retries a failed read. Changing accounts or closing the Anki profile closes the window and discards late replies.
 
-the daily goal lives on the server, so every device agrees. pick it with **Change goal** on Today: clear your overdue backlog in a number of days (on top of what is due), a number of cards or minutes a day, or no goal. the dialog estimates each choice from your own collection: cards and time today, and when the backlog would be gone. it opens once by itself while you have not picked a goal. a goal from an older version of the add-on moves to the server the first time.
+the daily goal lives on the server, so every device agrees. pick it with **Change goal** on Today: clear your overdue backlog in a number of days (on top of what is due), a number of cards or minutes a day, or no goal. the dialog estimates each choice from your own collection: cards and time today, and when the backlog would be gone. it opens once by itself while you have not picked a goal.
 
 - `deck_status`: mark decks in the deck list as done today, learning later today, or ready
 - `session_summary`: show a recap with your reviews, time and cards left when you leave a study session

@@ -21,7 +21,7 @@ class FirstGoalOffer(unittest.TestCase):
         self.api = SimpleNamespace(base="https://quest.test", user="hill", name="hill", token="token", language="en",
                                    configured=True, _request=Mock(return_value={"mode": "cards", "value": 50, "chosen": False}))
         module = SimpleNamespace(client=lambda: self.api, config=lambda: self.config, save_config=self.config.update,
-                                 drop_config=Mock(), state={"profile": None}, redraw=Mock(), tooltip=Mock())
+                                 state={"profile": None}, redraw=Mock(), tooltip=Mock())
         patches = ExitStack()
         self.addCleanup(self.window.close)
         self.addCleanup(patches.close)

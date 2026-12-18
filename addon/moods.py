@@ -647,16 +647,6 @@ def today_mood(view, goal, thresholds=None, *, now_ms=None, night=None):
     return streak_mood(day_state(view), _reviews_today(view), _stage(view), _streak(view), history, goal, thresholds, night=night)
 
 
-def today_pose(companion, view, goal, thresholds=None, *, now_ms=None, night=None):
-    """`companion`'s pose for the displayed profile's day; None for no companion."""
-    return mood_pose(companion, today_mood(view, goal, thresholds, now_ms=now_ms, night=night), _streak(view))
-
-
-def today_flame(view, goal, thresholds=None, *, now_ms=None, night=None):
-    """The flame beside the displayed profile's streak number."""
-    return flame(today_mood(view, goal, thresholds, now_ms=now_ms, night=night), _streak(view))
-
-
 def mood_pose(companion, chosen, streak, thresholds=None):
     """`companion`'s pose for a streak mood with a streak of that many days; None for no companion.
 
