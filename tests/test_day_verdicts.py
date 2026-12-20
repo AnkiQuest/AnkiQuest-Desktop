@@ -1,12 +1,17 @@
-"""The add-on's verdict on today agrees with the server's golden cases."""
+"""The add-on's verdict on today agrees with the server's golden cases, through the shared rules
+library (needs package-addon rules)."""
 
 import json
+import shutil
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from addon_loader import load_module
+from addon_loader import load_in_package
 
-day_verdict = load_module("aq_day_verdict", "day_verdict.py")
+day_verdict = load_in_package("aq_day_verdict", "day_verdict")
+native_rules = load_in_package("aq_day_verdict", "native_rules")
 
 # Shared rules, including observed study, from AnkiQuest-Server master.
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "day_verdicts.json"
@@ -24,10 +29,12 @@ class DayVerdicts(unittest.TestCase):
                     self.assertIsNone(found)
                     continue
                 waiting = found.pop("waiting")
+                found_label = found.pop("label")
+                self.assertEqual(found_label, day_verdict.label(dict(found, label=found_label)))
                 # Copies from before the server pinned the day's words have no label.
                 if "label" in expected:
                     expected = dict(expected)
-                    self.assertEqual(expected.pop("label"), day_verdict.label(found))
+                    self.assertEqual(expected.pop("label"), found_label)
                 self.assertEqual(expected, found)
                 # Waiting: today counts, but the server says so only once the unsent reviews arrive.
                 self.assertEqual(expected["met"] and expected["streak_state"] != case["server"]["streak_state"], waiting)
@@ -79,6 +86,60 @@ class DayVerdicts(unittest.TestCase):
         self.assertIn("ease > 0 and type < 4", seen[0][0])
         self.assertEqual((5,), seen[0][1])
         self.assertEqual([], day_verdict.unsent(Col(), {}))
+
+
+class Library(unittest.TestCase):
+    def test_this_platform_has_a_library(self):
+        # The tests run on a platform the release builds for; a missing library is a failure.
+        self.assertIsNotNone(native_rules.load())
+
+    def test_the_addon_folder_can_be_replaced_while_the_library_is_loaded(self):
+        # Anki updates an add-on by deleting its folder; Windows keeps a loaded library's file.
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp) / "rules"
+            name = native_rules.platform_folder()
+            shutil.copytree(native_rules.FOLDER / name, folder / name)
+            with patch.object(native_rules, "FOLDER", folder), patch.object(native_rules, "_cache", {}):
+                rules = native_rules.load()
+            shutil.rmtree(folder)
+            self.assertTrue(rules.is_answer(1, 3))
+
+    def test_windows_loads_a_copy_checked_against_the_addons_files(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder, copies = Path(temp) / "windows-x86_64", Path(temp) / "copies"
+            folder.mkdir()
+            (folder / "ankiquest_rules.dll").write_bytes(b"library")
+            (folder / native_rules.BINDINGS).write_bytes(b"bindings")
+            (folder / "__pycache__").mkdir()
+            self.assertEqual(folder, native_rules._unlocked(folder, "linux", copies))
+            self.assertFalse(copies.exists())
+
+            copy = native_rules._unlocked(folder, "windows", copies)
+            self.assertEqual({"ankiquest_rules.dll": b"library", native_rules.BINDINGS: b"bindings"},
+                             {path.name: path.read_bytes() for path in copy.iterdir()})
+            # A changed copy is written again; the next start uses the same folder.
+            (copy / "ankiquest_rules.dll").write_bytes(b"changed")
+            self.assertEqual(copy, native_rules._unlocked(folder, "windows", copies))
+            self.assertEqual(b"library", (copy / "ankiquest_rules.dll").read_bytes())
+            # Another release gets its own folder, as the old copy may still be loaded.
+            (folder / "ankiquest_rules.dll").write_bytes(b"newer")
+            self.assertNotEqual(copy, native_rules._unlocked(folder, "windows", copies))
+
+    def test_platform_folders(self):
+        self.assertEqual("linux-x86_64", native_rules.platform_folder("linux", "x86_64"))
+        self.assertEqual("linux-aarch64", native_rules.platform_folder("linux", "aarch64"))
+        self.assertEqual("windows-x86_64", native_rules.platform_folder("win32", "AMD64"))
+        self.assertEqual("macos-arm64", native_rules.platform_folder("darwin", "arm64"))
+        self.assertEqual("macos-x86_64", native_rules.platform_folder("darwin", "x86_64"))
+        self.assertIsNone(native_rules.platform_folder("win32", "ARM64"))
+        self.assertIsNone(native_rules.platform_folder("freebsd14", "amd64"))
+
+    def test_an_unknown_streak_state_has_no_verdict(self):
+        server = {
+            "streak": 3, "streak_state": "dormant", "day_ends_at": 2_000, "last_review_id": 100,
+            "today": {"reviews": 1, "minutes": 4, "streak_minutes": 5, "starts_at": 0, "time_ms": 240_000},
+        }
+        self.assertIsNone(day_verdict.verdict(server, [], 1_000))
 
 
 if __name__ == "__main__":
