@@ -4,4 +4,4 @@ server_data:
   - {from: tests/fixtures, to: tests/fixtures}
   - {from: docs/api/examples, to: tests/api-examples}
 
-other_concurrency: [ankiquest_labels.yml, ubuntu-archive.yml, zizmor.yml]
+other_concurrency: [ankiquest_labels.yml, zizmor.yml]
