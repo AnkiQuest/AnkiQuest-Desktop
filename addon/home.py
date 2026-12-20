@@ -988,8 +988,8 @@ def continue_studying():
         return
     try:
         mw.col.startTimebox()
-    except Exception:
-        pass
+    except Exception as error:
+        print("ankiquest start timebox:", type(error).__name__)
     mw.moveToState("review")
 
 
