@@ -562,10 +562,12 @@ def flame(chosen, streak=0):
 
 
 def frozen_run(heatmap):
-    """The frozen days in a row ending yesterday in a profile's heatmap, whose last cell is today."""
+    """The days a freeze covered in a row ending yesterday in a profile's heatmap, whose last cell is today.
+
+    A skipped day, such as a rest day, keeps the streak without a freeze."""
     days = 0
     for cell in reversed((heatmap or [])[:-1]):
-        if not (isinstance(cell, dict) and cell.get("frozen") is True):
+        if not (isinstance(cell, dict) and cell.get("frozen") is True) or cell.get("state") == "skipped":
             break
         days += 1
     return days

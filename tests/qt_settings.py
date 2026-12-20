@@ -14,6 +14,7 @@ from qt_support import app, finish, queue, run_now, stand_in
 
 ui = load_in_package("settings_qt", "ui")
 preferences = load_in_package("settings_qt", "preferences")
+_weekday = preferences._weekday
 ui.tr = preferences.tr = lambda text: text
 
 
@@ -36,7 +37,7 @@ class Settings(unittest.TestCase):
             self.posts.append((path, body))
             return {}
         if "/streak-freezes/" in path:
-            return {"enabled": True}
+            return {"enabled": True, "rest_days": [6]}
         if "/community/reminders/" in path:
             return deepcopy(self.reminders)
         if "/deck-subscriptions/" in path:
@@ -90,6 +91,18 @@ class Settings(unittest.TestCase):
 
         self.assertIsNone(self.open(inspect))
         self.assertEqual([], self.posts)
+
+    def test_up_to_two_rest_days_are_saved(self):
+        def edit(dialog):
+            boxes = [self.checkbox(dialog, _weekday(day)) for day in range(1, 8)]
+            self.assertEqual([6], [day for day, box in enumerate(boxes, 1) if box.isChecked()])
+            boxes[6].click()
+            self.assertFalse(boxes[0].isEnabled())
+            self.assertTrue(boxes[5].isEnabled())
+            dialog.accept()
+
+        self.open(edit)
+        self.assertIn(("/api/streak-freezes/sam", {"rest_days": [6, 7]}), self.posts)
 
     def test_freeze_warning_precedes_saving_an_opt_out(self):
         def edit(dialog):

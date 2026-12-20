@@ -2,7 +2,7 @@
 
 import html
 from enum import Enum, auto
-from .language import _date_time, tr
+from .language import _date_time, _weekday, tr
 
 LAST_UPLOAD_KEY = "ankiquestLastUploadAt"
 
@@ -126,6 +126,8 @@ def save(api, loaded, wanted):
     _save_reminders(api, wanted.get("reminders"))
     if loaded.get("freezes") is not None and wanted["freezes"] != bool(loaded["freezes"].get("enabled")):
         api._request(freezes_path(api), freeze_body(wanted["freezes"]))
+    if "rest_days" in (loaded.get("freezes") or {}) and wanted["rest_days"] != loaded["freezes"]["rest_days"]:
+        api._request(freezes_path(api), {"rest_days": wanted["rest_days"]})
     alerts = loaded.get("alerts")
     if alerts is None:
         return
@@ -140,7 +142,7 @@ def section(dialog, groups, mw, api, upload_status=None, on_saved=None, on_compa
     """Appends the server-side preferences to the settings dialog and returns the function to run
     when it is saved. Nothing is shown for an account without a token. `on_companion` opens the
     companion picker, which saves on its own."""
-    from aqt.qt import QCheckBox, QLabel, QPushButton, Qt
+    from aqt.qt import QCheckBox, QLabel, QPushButton, Qt, QVBoxLayout, QWidget
 
     from .ui import _scroller
 
@@ -161,6 +163,15 @@ def section(dialog, groups, mw, api, upload_status=None, on_saved=None, on_compa
         freeze_help.setText(earning if enabled else earning + " " + warning)
 
     freeze.toggled.connect(explain_protection)
+    rest = QWidget()
+    rest_row = QVBoxLayout(rest)
+    rest_row.setContentsMargins(0, 0, 0, 0)
+    rest_row.addWidget(QLabel("<b>%s</b>" % html.escape(tr("Rest days"))))
+    rest_row.addWidget(_note(tr("Pick up to two days a week. Missing one keeps your streak and uses no freeze. This covers your whole history.")))
+    rest_boxes = [QCheckBox(_weekday(day)) for day in range(1, 8)]
+    for box in rest_boxes:
+        rest_row.addWidget(box)
+        box.toggled.connect(lambda _checked: _limit_rest_days(rest_boxes))
     alerts = QCheckBox(tr("Receive deck completion notifications"))
     people_title = QLabel("<b>%s</b>" % html.escape(tr("Unsubscribe from specific people")))
     people = {}
@@ -168,11 +179,11 @@ def section(dialog, groups, mw, api, upload_status=None, on_saved=None, on_compa
     holder.setMaximumHeight(140)
     note = _note("")
     status = _note(tr("Loading your notification choices…"))
-    for widget in (freeze, freeze_help):
+    for widget in (freeze, freeze_help, rest):
         groups["app"].addWidget(widget)
     for widget in (alerts, people_title, holder, note, status):
         groups["notify"].addWidget(widget)
-    for widget in (freeze, freeze_help, alerts, people_title, holder, note):
+    for widget in (freeze, freeze_help, rest, alerts, people_title, holder, note):
         widget.setVisible(False)
     loaded = {}
     reminders = groups.get("reminders")
@@ -188,6 +199,7 @@ def section(dialog, groups, mw, api, upload_status=None, on_saved=None, on_compa
             loaded.update(future.result())
             if reminders is not None:
                 reminders._loaded(loaded.get("reminders"))
+            _fill_rest_days(loaded, rest, rest_boxes)
             _fill(loaded, freeze, freeze_help, alerts, people_title, holder, people, note, status, QCheckBox)
         except RuntimeError:
             return
@@ -200,6 +212,7 @@ def section(dialog, groups, mw, api, upload_status=None, on_saved=None, on_compa
             return
         wanted = {
             "freezes": freeze.isChecked(),
+            "rest_days": [day for day, box in enumerate(rest_boxes, 1) if box.isChecked()],
             "alerts": alerts.isChecked(),
             "before": [user for user, (box, was) in people.items() if was],
             "after": [user for user, (box, _) in people.items() if box.isChecked()],
@@ -221,6 +234,23 @@ def _note(text):
     label = QLabel(text)
     label.setWordWrap(True)
     return label
+
+
+def _limit_rest_days(boxes):
+    """With two days chosen, the others wait for one to be cleared."""
+    full = sum(box.isChecked() for box in boxes) >= 2
+    for box in boxes:
+        box.setEnabled(box.isChecked() or not full)
+
+
+def _fill_rest_days(loaded, rest, boxes):
+    """Older servers answer without rest days, so the choice stays hidden there."""
+    chosen = (loaded.get("freezes") or {}).get("rest_days")
+    if chosen is None:
+        return
+    for day, box in enumerate(boxes, 1):
+        box.setChecked(day in chosen)
+    rest.setVisible(True)
 
 
 def _fill(loaded, freeze, freeze_help, alerts, people_title, holder, people, note, status, checkbox):
