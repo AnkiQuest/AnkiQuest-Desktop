@@ -5,6 +5,7 @@ sign-up field: servers from before private-by-default profiles refuse unknown si
 and make new profiles public. When that second request fails, the account stays signed in and
 the answer waits in the config under KEY, with its account, until the server takes it or the
 player chooses again for that account. Signing in to another account leaves it waiting.
+A poll retries only private choices. A public retry needs a fresh confirmation.
 """
 from enum import Enum
 

@@ -216,20 +216,27 @@ def account_dialog(parent, url, on_submit, companion="aki", dismiss=None, on_don
     return result
 
 
-def ask_profile_retry(parent):
+def ask_profile_retry(parent, profile):
     """Tells the player the server did not take the new account's "Public profile" answer.
     True when they want to send it again now."""
     from aqt.qt import QMessageBox
     box = QMessageBox(parent)
     box.setWindowTitle("AnkiQuest")
-    box.setText(tr(
-        "Your account was created, but the server did not save your Public profile choice. "
-        "Until it does, your profile may not be set the way you chose. "
-        "AnkiQuest tries again each time it connects."
-    ))
-    retry = box.addButton(tr("Try again"), QMessageBox.ButtonRole.AcceptRole)
+    publish = profile is Profile.PUBLIC
+    if publish:
+        box.setText(tr(
+            "The server didn’t confirm your public profile. "
+            "Choose Make public to try again, or change your profile in Friends."
+        ))
+    else:
+        box.setText(tr(
+            "Your account was created, but the server did not save your Public profile choice. "
+            "Until it does, your profile may not be set the way you chose. "
+            "AnkiQuest tries again each time it connects."
+        ))
+    retry = box.addButton(tr("Make public") if publish else tr("Try again"), QMessageBox.ButtonRole.AcceptRole)
     later = box.addButton(tr("Later"), QMessageBox.ButtonRole.RejectRole)
-    box.setDefaultButton(retry)
+    box.setDefaultButton(later if publish else retry)
     box.setEscapeButton(later)
     box.exec()
     return box.clickedButton() is retry

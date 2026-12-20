@@ -128,6 +128,32 @@ class SignUp(_HeldTasks):
         self.assertEqual({"action": "visibility", "public": False}, self.visibility()[-1])
         self.assertIsNone(self.settings.get(self.addon.profile_choice.KEY))
 
+    def test_a_poll_cannot_reopen_a_profile_made_private_on_another_device(self):
+        self.keep_public()
+        sent = len(self.visibility())
+        self.addon._send_profile_choice(self.addon._Retry.QUIET)
+        self.assertEqual([], self.tasks)
+        self.assertIs(self.public, self.kept("ana"))
+        self.assertEqual(sent, len(self.visibility()))
+
+        self.addon._send_profile_choice(self.addon._Retry.ASK)
+        self.finish()
+        self.assertEqual([{"action": "visibility", "public": True}], self.visibility()[sent:])
+        self.assertIsNone(self.kept("ana"))
+
+    def test_an_open_prompt_cannot_publish_another_accounts_profile(self):
+        self.keep_public()
+
+        def switch_account(parent, profile):
+            self.assertIs(self.public, profile)
+            self.settings.update(user="bo", token="other-token")
+            return True
+
+        self.addon.ui.ask_profile_retry.side_effect = switch_account
+        self.addon._ask_profile_retry(self.addon.client())
+        self.assertEqual([], self.tasks)
+        self.assertIs(self.public, self.kept("ana"))
+
     def test_a_kept_choice_waits_for_its_account_while_another_is_signed_in(self):
         Server.social = Server.Social.DROP
         self.addon._finish_sign_in(self.create(self.private))
@@ -160,7 +186,7 @@ class SignUp(_HeldTasks):
 
     def test_a_retry_not_yet_sent_gives_way_to_a_choice_under_friends(self):
         self.keep_public()
-        self.addon._send_profile_choice(self.addon._Retry.QUIET)
+        self.addon._send_profile_choice(self.addon._Retry.ASK)
 
         # The player chooses private before the retry's request goes out: only private is sent.
         self.choose(self.private)
@@ -174,7 +200,7 @@ class SignUp(_HeldTasks):
 
     def test_a_retry_already_sent_is_followed_by_the_choice_under_friends(self):
         self.keep_public()
-        self.addon._send_profile_choice(self.addon._Retry.QUIET)
+        self.addon._send_profile_choice(self.addon._Retry.ASK)
         sent = len(self.visibility())
         retry = self.start()
 
@@ -188,7 +214,7 @@ class SignUp(_HeldTasks):
 
     def test_another_accounts_choice_neither_waits_for_nor_drops_a_retry(self):
         self.keep_public()
-        self.addon._send_profile_choice(self.addon._Retry.QUIET)
+        self.addon._send_profile_choice(self.addon._Retry.ASK)
 
         # Bo signs in and chooses under Friends while ana's retry is in flight.
         self.addon._finish_sign_in({"url": self.base, "user": "bo", "token": "other-token"})
