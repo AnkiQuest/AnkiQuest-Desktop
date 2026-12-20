@@ -147,7 +147,7 @@ class StreakMoods(unittest.TestCase):
                 "lifetime": {"reviews": 900}}
         evening = moods.Night("20:00", 4, ("08:40", "09:10", "09:00"), moods.yesterday(heatmap))
         self.assertEqual(moods.LOST, moods.today_mood(view, moods.Goal.OPEN, night=evening))
-        self.assertEqual(moods.Flame.NONE, moods.today_flame(view, moods.Goal.OPEN, night=evening))
+        self.assertEqual(moods.Flame.NONE, moods.flame(moods.today_mood(view, moods.Goal.OPEN, night=evening), view["streak"]))
 
     def test_studied_is_lifetime_reviews_above_zero(self):
         self.assertIs(moods.Studied.NEVER, moods.Studied.of(None))
@@ -179,7 +179,7 @@ class StreakMoods(unittest.TestCase):
         early = moods.Night("06:00", 4, (), moods.yesterday(view["heatmap"]))
         late = moods.Night("09:00", 4, (), moods.yesterday(view["heatmap"]))
         self.assertEqual(moods.ASLEEP, moods.today_mood(view, moods.Goal.OPEN, night=early))
-        self.assertEqual(moods.Flame.UNLIT, moods.today_flame(view, moods.Goal.OPEN, night=early))
+        self.assertEqual(moods.Flame.UNLIT, moods.flame(moods.today_mood(view, moods.Goal.OPEN, night=early), view["streak"]))
         self.assertEqual(moods.SAD, moods.today_mood(view, moods.Goal.OPEN, night=late))
         self.assertEqual(moods.SAD, moods.today_mood(view, moods.Goal.OPEN))
 
@@ -237,16 +237,21 @@ class StreakMoods(unittest.TestCase):
         def view(status, reviews=0, streak=7, heatmap=None):
             return {"_day_status": status, "today": {"reviews": reviews}, "streak": streak, "heatmap": heatmap or []}
 
+        # The flame the Today panel and the deck list show: the one rule, then the flame of
+        # its mood for the view's streak, as home.streak_flame builds it.
+        def flame(view, goal):
+            return moods.flame(moods.today_mood(view, goal), int((view or {}).get("streak") or 0))
+
         frozen = [{"frozen": True}, {"frozen": False}]
-        self.assertEqual(moods.Flame.LIT, moods.today_flame(view("met"), moods.Goal.OPEN))
-        self.assertEqual(moods.Flame.LIT, moods.today_flame(view("pending"), moods.Goal.REACHED))
-        self.assertEqual(moods.Flame.UNLIT, moods.today_flame(view("pending"), moods.Goal.OPEN))
-        self.assertEqual(moods.Flame.UNLIT, moods.today_flame(view("pending", 2), moods.Goal.OPEN))
-        self.assertEqual(moods.Flame.ICY, moods.today_flame(view("protected"), moods.Goal.OPEN))
-        self.assertEqual(moods.Flame.ICY, moods.today_flame(view("pending", heatmap=frozen), moods.Goal.OPEN))
-        self.assertEqual(moods.Flame.NONE, moods.today_flame(view("pending", streak=0), moods.Goal.OPEN))
-        self.assertEqual(moods.Flame.NONE, moods.today_flame(view("unknown"), moods.Goal.OPEN))
-        self.assertEqual(moods.Flame.NONE, moods.today_flame(None, moods.Goal.OPEN))
+        self.assertEqual(moods.Flame.LIT, flame(view("met"), moods.Goal.OPEN))
+        self.assertEqual(moods.Flame.LIT, flame(view("pending"), moods.Goal.REACHED))
+        self.assertEqual(moods.Flame.UNLIT, flame(view("pending"), moods.Goal.OPEN))
+        self.assertEqual(moods.Flame.UNLIT, flame(view("pending", 2), moods.Goal.OPEN))
+        self.assertEqual(moods.Flame.ICY, flame(view("protected"), moods.Goal.OPEN))
+        self.assertEqual(moods.Flame.ICY, flame(view("pending", heatmap=frozen), moods.Goal.OPEN))
+        self.assertEqual(moods.Flame.NONE, flame(view("pending", streak=0), moods.Goal.OPEN))
+        self.assertEqual(moods.Flame.NONE, flame(view("unknown"), moods.Goal.OPEN))
+        self.assertEqual(moods.Flame.NONE, flame(None, moods.Goal.OPEN))
 
     def test_every_mood_is_covered(self):
         covered = {case["expected"]["mood"] for case in self.fixture["moods"]}

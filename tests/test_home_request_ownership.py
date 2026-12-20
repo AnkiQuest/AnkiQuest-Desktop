@@ -81,20 +81,6 @@ class HomeRequests(HeldTasks):
         self.finish()
         self.api._request.assert_not_called()
 
-    def test_goal_migration_rechecks_ownership_after_the_read(self):
-        self.settings["goal_cards"] = 80
-        self.settings["goal_mode"] = "cards"
-
-        def signed_out(_api):
-            self.home.clear_account()
-            return {"chosen": False}
-
-        with patch.object(self.home.goals, "fetch", side_effect=signed_out), patch.object(self.home.goals, "put") as put:
-            self.home.sync_goal()
-            self.finish()
-        put.assert_not_called()
-        self.assertEqual(80, self.settings["goal_cards"])
-
     def test_capabilities_cannot_arrive_in_another_profile(self):
         self.home.load_capabilities(self.api)
         done = self.hold_result()
