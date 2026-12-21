@@ -926,6 +926,40 @@ class HomeTests(unittest.TestCase):
         self.assertEqual(expected, self.addon._moments._card._summary["deck"])
         self.assertEqual(expected, self.addon._moments._completion._summary["deck"])
 
+    def test_failed_remaining_count_keeps_the_recap_without_fake_zero(self):
+        self.served_today()
+        self.mw.col.sched.counts = Mock(side_effect=RuntimeError("private collection details"))
+        with patch("builtins.print") as report:
+            self.session(2)
+        report.assert_any_call("ankiquest remaining cards:", "RuntimeError")
+        summary = self.mw.pm.profile[self.home.SESSION_KEY]
+        self.assertEqual(2, summary["reviews"])
+        self.assertEqual(1, summary["minutes"])
+        self.assertIsNone(summary["remaining"])
+        self.assertEqual("2 reviews · 1 minute", self.home.today.session_text(summary))
+        self.assertEqual("2 reviews · 1 minute", self.home.today.session_body(summary))
+        self.assertEqual(summary["reviews"], self.addon._moments._card._summary["reviews"])
+
+    def test_recap_with_unknown_remaining_does_not_offer_continue(self):
+        # Exercise the actual card's session controls, not the hook fixture's card.
+        cls = load_in_package("ankiquest_session_fields", "moments_ui")._Card
+        card = SimpleNamespace(
+            _choices=SimpleNamespace(currentData=lambda: "session:1"),
+            _summary={"reviews": 2, "minutes": 1, "remaining": None},
+            _session=Mock(), _quiet=Mock(), _continue=Mock(), _day=Mock(),
+            _addon=SimpleNamespace(home=SimpleNamespace(_session_day=lambda _: {"label": "", "state": "short"})),
+        )
+        cls._session_fields(card)
+        card._continue.setVisible.assert_called_once_with(False)
+
+    def test_zero_remaining_is_still_shown_when_known(self):
+        self.served_today()
+        self.mw.col.sched.counts = lambda: (0, 0, 0)
+        self.session(2)
+        summary = self.mw.pm.profile[self.home.SESSION_KEY]
+        self.assertEqual(0, summary["remaining"])
+        self.assertIn("0 ready at session end", self.home.today.session_text(summary))
+
     def test_deck_prompt_with_recaps_off(self):
         self.settings.update(session_summary=False, goal_celebrations=False)
         self.mw.col.decks.current = Mock(return_value={"id": 5, "name": "Spanish", "dyn": 0})
