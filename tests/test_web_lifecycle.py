@@ -2,7 +2,7 @@
 from concurrent.futures import Future
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 from addon_loader import load_in_package
 
@@ -76,15 +76,53 @@ class WebLifecycle(unittest.TestCase):
 
     def test_current_profile_can_reuse_its_window(self):
         self.finish(self.open())
+        window = web.state["window"]
+        window.close()
         web.open_page(self.mw, self.api, "/friends", Mock(), self.say)
+        window.deleteLater.assert_not_called()
+        window.view.deleteLater.assert_not_called()
         self.assertEqual(self.tasks, [])
         self.build.assert_called_once()
         self.assertEqual(self.show.call_args.args[-1], "/friends")
 
+    def assert_disposed(self, window):
+        # Disconnect the token-injection signal, stop the page, then destroy its
+        # view (and therefore the page) before destroying the dialog's profile.
+        self.assertEqual(window.mock_calls, [
+            call.view.loadFinished.disconnect(),
+            call.view.stop(),
+            call.close(),
+            call.view.deleteLater(),
+            call.deleteLater(),
+        ])
+
+    def test_clear_account_disposes_the_old_window(self):
+        self.finish(self.open())
+        window = web.state["window"]
+        web.clear_account()
+        self.assertIsNone(web.state["window"])
+        self.assertIsNone(web.state["account"])
+        self.assertIsNone(web.state["profile"])
+        self.assert_disposed(window)
+
+    def test_account_change_disposes_the_old_window_before_exchange(self):
+        self.finish(self.open())
+        window = web.state["window"]
+        other = SimpleNamespace(base="https://quest.test", name="second", token="second-token")
+        task = self.open(other)
+        self.assertIsNone(web.state["window"])
+        self.assert_disposed(window)
+        self.finish(task)
+        self.assertIsNot(web.state["window"], window)
+
     def test_cached_window_stays_with_its_profile(self):
         self.finish(self.open())
+        window = web.state["window"]
         self.mw.pm.profile = {}
-        self.finish(self.open(path="/friends"))
+        task = self.open(path="/friends")
+        self.assertIsNone(web.state["window"])
+        self.assert_disposed(window)
+        self.finish(task)
         self.assertEqual(self.build.call_count, 2)
         self.assertEqual(self.show.call_args.args[-1], "/friends")
 

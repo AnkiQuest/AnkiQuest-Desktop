@@ -15,10 +15,23 @@ state = {"window": None, "account": None, "profile": None, "pending": None}
 
 
 def clear_account():
+    state["pending"] = None
+    _discard_window()
+
+
+def _discard_window():
     window = state["window"]
-    state.update(window=None, account=None, profile=None, pending=None)
-    if window is not None:
-        window.close()
+    state.update(window=None, account=None, profile=None)
+    if window is None:
+        return
+
+    # An ordinary close only hides the dialog. Stop and dispose of the view
+    # (which owns the page) before deleting the dialog and its browser profile.
+    window.view.loadFinished.disconnect()
+    window.view.stop()
+    window.close()
+    window.view.deleteLater()
+    window.deleteLater()
 
 
 def page_url(base, path):
@@ -148,6 +161,8 @@ def open_page(mw, api, path, open_link, say):
         _show(window, api.base, path)
         return
 
+    # Do not keep another account's page alive while its replacement signs in.
+    _discard_window()
     request = object()
     state["pending"] = request
 
@@ -169,8 +184,6 @@ def open_page(mw, api, path, open_link, say):
             from .language import tr
             say(tr("AnkiQuest: could not sign in to the website (%s)", language) % html.escape(str(error)))
             return
-        if state["window"] is not None:
-            state["window"].close()
         state["window"] = _build(mw, api.base, api.name, api.token, cookie, open_link, language)
         state.update(account=account, profile=profile)
         _show(state["window"], api.base, path)
