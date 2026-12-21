@@ -151,6 +151,13 @@ class _AskingUpdate:
     box: "QMessageBox"
 
 
+@dataclass(eq=False)
+class _CheckingUpdate:
+    profile: dict
+    channel: str
+    quiet: bool
+
+
 @dataclass(frozen=True, eq=False)
 class _DownloadingUpdate:
     folder: tempfile.TemporaryDirectory
@@ -191,7 +198,7 @@ class _Retry(Enum):
 state = {
     # Idle, uploading, waiting for a retry, or holding the last failure.
     "upload": None,
-    # Idle (None), asking the player, or downloading the accepted update.
+    # Idle (None), checking, asking the player, or downloading the accepted update.
     "update_offer": None,
     # A poll belongs to one open profile and credential.
     "polling": None,
@@ -1551,10 +1558,17 @@ def on_profile_open():
     _moments._transition(mw.state, None)
 
 
-def _update_pending(quiet):
+def _update_pending(quiet, channel, profile):
     offer = state["update_offer"]
     if offer is None:
         return False
+    if isinstance(offer, _CheckingUpdate):
+        # A manual check joins the same request, but needs to hear its result.
+        if offer.profile is not profile or offer.channel != channel:
+            return False
+        if not quiet:
+            offer.quiet = False
+        return True
     if not quiet:
         if isinstance(offer, _AskingUpdate):
             offer.box.show()
@@ -1569,39 +1583,43 @@ def check_updates(quiet=True):
     # Builds without --updates github (AnkiWeb, local copies) never look for updates.
     if updates.SOURCE is not updates.UpdateSource.GITHUB:
         return
-    # A manual check brings the open offer forward or reports the download in progress.
-    if _update_pending(quiet):
+    channel = config().get("update_channel", "stable")
+    profile = mw.pm.profile
+    if profile is None:
+        return
+    # A manual check joins a lookup, brings an open offer forward or reports the download.
+    if _update_pending(quiet, channel, profile):
         return
     # The packager writes version.json next to build.json, so a GitHub build always has one.
     current = updates.installed(ADDON_DIR)
     if current is None:
         return
-    channel = config().get("update_channel", "stable")
-    profile = mw.pm.profile
-    if profile is None:
-        return
 
     from anki.utils import int_version
 
     point = int_version()
+    checking = state["update_offer"] = _CheckingUpdate(profile, channel, quiet)
 
     def done(future):
-        if mw.pm.profile is not profile or _update_pending(quiet):
+        if state["update_offer"] is not checking:
+            return
+        state["update_offer"] = None
+        if mw.pm.profile is not profile or config().get("update_channel", "stable") != channel:
             return
         try:
             candidate = future.result()
         except Exception as e:
-            if not quiet:
+            if not checking.quiet:
                 failed(tr("AnkiQuest: could not check for updates (%s)"), e)
             return
         if not updates.newer(candidate, current):
-            if not quiet:
+            if not checking.quiet:
                 tooltip(tr("AnkiQuest is up to date (%s).") % updates.label(current))
             return
         if updates.refused(profile, candidate, point):
             # A remembered refusal keeps quiet checks silent, but a manual check says
             # why nothing is offered instead of claiming to be up to date.
-            if not quiet:
+            if not checking.quiet:
                 tooltip(tr("AnkiQuest: this update is incompatible with your Anki version. Your installed add-on was kept."))
             return
         offer_update(candidate, point)
