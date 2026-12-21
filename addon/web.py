@@ -11,12 +11,12 @@ ROUTES = (
     "today", "history", "settings", "friends", "privacy",
 )
 
-state = {"window": None, "account": None}
+state = {"window": None, "account": None, "profile": None, "pending": None}
 
 
 def clear_account():
     window = state["window"]
-    state.update(window=None, account=None)
+    state.update(window=None, account=None, profile=None, pending=None)
     if window is not None:
         window.close()
 
@@ -137,15 +137,32 @@ def open_page(mw, api, path, open_link, say):
     """Shows `path` in the ankiquest window, signing in first when the account changed."""
     language = getattr(api, "language", "en")
     account = (api.base, api.name, api.token, language)
+    profile = mw.pm.profile
+    if profile is None:
+        return
+
+    # A new open supersedes every older sign-in, even when reusing the window.
+    state["pending"] = None
     window = state["window"]
-    if window is not None and state["account"] == account:
+    if window is not None and state["account"] == account and state["profile"] is profile:
         _show(window, api.base, path)
         return
 
+    request = object()
+    state["pending"] = request
+
+    def current():
+        return state["pending"] is request and mw.pm.profile is profile
+
     def work():
+        if not current():
+            return None
         return session_cookie(api.base, api.token) if api.token else None
 
     def done(future):
+        if not current():
+            return
+        state["pending"] = None
         try:
             cookie = future.result()
         except Exception as error:
@@ -155,7 +172,7 @@ def open_page(mw, api, path, open_link, say):
         if state["window"] is not None:
             state["window"].close()
         state["window"] = _build(mw, api.base, api.name, api.token, cookie, open_link, language)
-        state["account"] = account
+        state.update(account=account, profile=profile)
         _show(state["window"], api.base, path)
 
     mw.taskman.run_in_background(work, done)
