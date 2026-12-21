@@ -1680,7 +1680,7 @@ def _download_update(candidate, point, profile):
                 state["update_offer"] = None
             download.folder.cleanup()
 
-    mw.taskman.run_in_background(lambda: updates.download(candidate["url"], target), done)
+    mw.taskman.run_in_background(lambda: updates.download(candidate, target), done)
 
 
 def _close_profile_work():
