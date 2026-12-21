@@ -57,9 +57,22 @@ class SchedulerReport(unittest.TestCase):
             "This Anki build does not support RWKV.",
             "",
             "One: FSRS",
-            "Three: RWKV-Instant on Android; FSRS on this computer",
-            "Two <b>literal</b>: RWKV-Curve on Android; FSRS on this computer",
+            "Three: RWKV-Instant chosen; FSRS on this computer",
+            "Two <b>literal</b>: RWKV-Curve chosen; FSRS on this computer",
         ], report.splitlines())
+
+    def test_stock_fallback_translates_the_choice_not_android_usage(self):
+        language = load_in_package("aq_scheduler_presets", "language")
+        for code, wording in (
+            ("es", "%s seleccionado; FSRS en este ordenador"),
+            ("de", "%s gewählt; FSRS auf diesem Computer"),
+            ("fr", "%s choisi ; FSRS sur cet ordinateur"),
+            ("pt", "%s escolhido; FSRS neste computador"),
+        ):
+            with self.subTest(language=code):
+                report = self.info().report(collection(), lambda text: language.tr(text, code))
+                self.assertEqual("Three: " + wording % "RWKV-Instant", report.splitlines()[3])
+                self.assertEqual("Two <b>literal</b>: " + wording % "RWKV-Curve", report.splitlines()[4])
 
     def test_capable_build_reports_the_configured_scheduler_without_running_model(self):
         forecast = Mock(side_effect=RuntimeError("no model loaded"))

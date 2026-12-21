@@ -24,7 +24,7 @@ def report(col, tr):
         scheduler = rule.scheduler(fsrs, preset)
         name = NAMES[scheduler]
         if not capable and scheduler in (rule.Scheduler.RWKV_CURVE, rule.Scheduler.RWKV_INSTANT):
-            name = tr("%s on Android; FSRS on this computer") % name
+            name = tr("%s chosen; FSRS on this computer") % name
         rows.append("%s: %s" % (preset["name"], name))
     return "\n".join(rows)
 
