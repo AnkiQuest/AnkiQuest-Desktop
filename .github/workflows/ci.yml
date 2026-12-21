@@ -28,6 +28,8 @@ jobs:
   # Whether anything besides documentation changed. Docs here are the
   # top-level and docs/ Markdown: the .md files in addon/ are packaged and
   # tested, and docs/graphics is compared by the banner check.
+  # The jobs skip only on a successful, explicit docs-only decision. A
+  # missing or failed result must not turn a required check green by skipping.
   changes:
     runs-on: ubuntu-latest
     permissions:
@@ -50,7 +52,7 @@ jobs:
   desktop-compat:
     name: Desktop (Anki 24.11)
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}
     runs-on: ubuntu-24.04
     env:
       PYTHONTZPATH: ""
@@ -87,7 +89,7 @@ jobs:
   desktop:
     name: Desktop (Anki 26.9.4)
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}
     runs-on: ubuntu-24.04
     env:
       PYTHONTZPATH: ""
@@ -158,7 +160,7 @@ jobs:
   screenshots:
     name: Screenshots
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}
     # The pictures are drawn by this Ubuntu and the Qt of the 26.9.4 requirements.
     runs-on: ubuntu-24.04
     # A master push waits for its own baseline, stored by a run that starts with it.
@@ -302,7 +304,7 @@ jobs:
   # drawing, not the baseline.
   banner:
     needs: [changes, screenshots]
-    if: ${{ !cancelled() && needs.changes.outputs.code == 'true' && needs.screenshots.result != 'skipped' }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') && needs.screenshots.result != 'skipped' }}
     uses: AnkiQuest/Infra/.github/workflows/banner.yml@master
     with:
       screens-artifact: screenshots
@@ -312,7 +314,7 @@ jobs:
   workflow-tests:
     name: Workflow tests
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -334,7 +336,7 @@ jobs:
   addon-package:
     name: Add-on archive
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}
     runs-on: ubuntu-24.04
     env:
       PACKAGER: tools/package-addon/Cargo.toml
