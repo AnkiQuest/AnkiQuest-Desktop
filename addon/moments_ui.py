@@ -387,7 +387,8 @@ class _Card:
         self._session.setText(today.session_body(self._summary, tr) if self._summary else "")
         self._session.setVisible(self._summary is not None and not key.startswith("session:"))
         self._quiet.setVisible(self._summary is not None)
-        self._continue.setVisible(bool(self._summary and self._summary.get("remaining", 0) > 0))
+        remaining = self._summary.get("remaining") if self._summary else None
+        self._continue.setVisible(remaining is not None and remaining > 0)
         self._day.setVisible(self._summary is not None)
         if self._summary:
             day = self._addon.home._session_day(self._summary)
