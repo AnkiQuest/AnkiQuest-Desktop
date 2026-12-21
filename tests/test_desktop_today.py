@@ -425,6 +425,42 @@ class DeckDayTests(unittest.TestCase):
         self.assertEqual((1, today.REVIEW_NOW), (days[4].ready_count, days[4].status))
         self.assertEqual([1, 2, 3, 4], [day.id for day in today.deck_days(self.tree(), self.snapshots(), [])])
 
+    def test_many_decks_roll_up_learning_once(self):
+        # Count name operations, not wall-clock time, so a rescan of every
+        # deck for every other deck fails on any runner.
+        class Name(str):
+            operations = 0
+
+            def startswith(self, *args):
+                Name.operations += 1
+                return super().startswith(*args)
+
+            def split(self, *args):
+                Name.operations += 1
+                return super().split(*args)
+
+        count = 500
+        children = [node(i, f"Deck {i}") for i in range(1, count + 1)]
+        children[0].children.append(node(count + 1, "Leaf"))
+        tree = node(0, children=children)
+        snapshots = [
+            {"id": str(i), "name": Name(f"Deck {i}"), "remaining": 1, "reviewed_today": 0}
+            for i in range(1, count + 1)
+        ]
+        snapshots[0]["remaining"] = 4
+        snapshots.append({"id": str(count + 1), "name": Name("Deck 1::Missing::Leaf"),
+                          "remaining": 3, "reviewed_today": 0})
+        learning = [(i, 1, 1000 + i) for i in range(1, count + 1)]
+        learning += [(count + 1, 3, 700), (count + 2, 99, 1)]
+
+        days = {day.id: day for day in today.deck_days(tree, snapshots, learning)}
+
+        self.assertEqual((0, 700_000, today.LEARNING_LATER),
+                         (days[1].ready, days[1].next_at, days[1].status))
+        self.assertEqual((0, 700_000), (days[count + 1].ready, days[count + 1].next_at))
+        self.assertEqual((0, 1_010_000), (days[10].ready, days[10].next_at))
+        self.assertLessEqual(Name.operations, 4 * (count + 1))
+
     def test_load_days_queries_learning_due_before_rollover(self):
         db = database()
         db.executemany("insert into cards (id, did, odid, queue, due, odue) values (?, ?, ?, ?, ?, ?)", [
