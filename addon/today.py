@@ -219,7 +219,8 @@ def session(col, started_ms, now_ms, remaining):
     reviews, time_ms = col.db.first(SESSION_SQL, started_ms, now_ms) or (0, 0)
     if not reviews:
         return None
-    return {"reviews": int(reviews), "minutes": int(time_ms or 0) // 60_000, "remaining": int(remaining), "finished_at": now_ms}
+    return {"reviews": int(reviews), "minutes": int(time_ms or 0) // 60_000,
+            "remaining": int(remaining) if remaining is not None else None, "finished_at": now_ms}
 
 
 def duration(minutes, translate=lambda value: value):
@@ -229,12 +230,16 @@ def duration(minutes, translate=lambda value: value):
 
 
 def session_text(summary, translate=lambda value: value):
+    if summary.get("remaining") is None:
+        return translate("%d reviews · %s") % (summary["reviews"], duration(summary["minutes"], translate))
     return translate("%d reviews · %s · %d ready at session end") % (
         summary["reviews"], duration(summary["minutes"], translate), summary["remaining"],
     )
 
 
 def session_body(summary, translate=lambda value: value):
+    if summary.get("remaining") is None:
+        return session_text(summary, translate)
     return translate("%d reviews · %s\n%d cards still available in this deck.") % (
         summary["reviews"], duration(summary["minutes"], translate), summary["remaining"],
     )
