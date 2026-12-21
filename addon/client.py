@@ -6,6 +6,7 @@ import urllib.request
 from datetime import datetime
 from enum import Enum
 from http import HTTPStatus
+from http.client import HTTPException
 from ipaddress import ip_address, ip_network
 
 DEFAULT_SERVER = "https://ankiquest.org"
@@ -257,10 +258,24 @@ class Client:
         body = {"user": value}
         if password is not None:
             body["password"] = password
-        confirmed = self._request("/api/username/" + self.user, body)["user"]
-        if confirmed != value or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{2,31}", confirmed):
-            raise ValueError("Invalid username response")
-        return confirmed
+        try:
+            answer = self._request("/api/username/" + self.user, body)
+            confirmed = answer.get("user") if isinstance(answer, dict) else None
+            if confirmed != value or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{2,31}", confirmed):
+                raise ValueError("Invalid username response")
+            return confirmed
+        except (ServerError, OSError, HTTPException, ValueError) as error:
+            if isinstance(error, ServerError) and error.status != HTTPStatus.UNAUTHORIZED and error.status < 500:
+                raise
+            # The rename may have committed even if the answer was lost, or another device
+            # changed the name. Read the owner using the same token; never repeat the write.
+            try:
+                owner = self.current_username()
+            except Exception:
+                owner = None
+            if owner and owner != self.name:
+                return owner
+            raise
 
     def confirm_username(self, provider):
         answer = self._request("/api/sign-in/" + self.user, {
