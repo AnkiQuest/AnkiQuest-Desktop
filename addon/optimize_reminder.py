@@ -1,7 +1,7 @@
 """When to remind the player to run Anki's Optimize All Presets, and what the reminder says.
 
-    collection (config, deck config, revlog) ��inputs��? Inputs ��verdict��? Silent | Remind
-    state (synced setting) ��next_state��? state
+    collection (config, deck config, revlog) ──inputs──▶ Inputs ──verdict──▶ Silent | Remind
+    state (synced setting) ──next_state──▶ state
 
 The rule is AnkiQuest-Server's crates/rules (optimize_verdict, optimize_next), tested against
 tests/fixtures/optimize_reminder.json. This is a copy tested against the same cases, as Android's
