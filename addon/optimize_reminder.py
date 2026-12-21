@@ -153,11 +153,20 @@ def scheduler(fsrs, config):
     """A preset's scheduler from its legacy deck config dict."""
     if fsrs is Fsrs.OFF:
         return Scheduler.SM2
-    if config.get("rwkvReviewInstantOrderEnabled"):
+    if _rwkv_flag(config, "rwkv_review_instant_order_enabled", "rwkvReviewInstantOrderEnabled"):
         return Scheduler.RWKV_INSTANT
-    if config.get("rwkvReviewEnabled"):
+    if _rwkv_flag(config, "rwkv_review_enabled", "rwkvReviewEnabled"):
         return Scheduler.RWKV_CURVE
     return Scheduler.FSRS
+
+
+def _rwkv_flag(config, key, legacy_key):
+    """Read the same per-field precedence as Anki's restore_fork_fields_from_other."""
+    for namespace in ("jschoreels.rwkv", "jschoreels.fsrs"):
+        fields = config.get(namespace)
+        if isinstance(fields, dict) and isinstance(fields.get(key), bool):
+            return fields[key]
+    return config.get(legacy_key) is True
 
 
 def optimized_since(dismissed, last):
