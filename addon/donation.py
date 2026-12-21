@@ -1,15 +1,16 @@
-"""Local donation choices; no export or upload exists in this build.
+"""Read-only donation status for a single settings view.
 
-Only the account's prompt state is an AnkiQuest synced setting. An individual device and Anki
-profile keep independent recipient choices, scoped to the signed-in server and username. The
-recipient record follows AnkiQuest-Server#270. A saved enrollment is only a displayed preference,
-not permission to transfer: the future export path must use the shared native rule with a fresh
-authenticated epoch.
+The authenticated server holds consent for the collection's synced ID. Only
+the prompt setting syncs with the account. Never persist a lookup or use a
+displayed choice to authorize an export, enrollment or retraction.
 """
 
 from enum import Enum
+from uuid import UUID
 
-PROFILE_KEY = "ankiquest_donation_consent"
+
+COLLECTION_KEY = "donationCampaignCollectionId"
+_MAX_DISCLOSURE = 2**32 - 1
 
 
 class Recipient(Enum):
@@ -17,66 +18,70 @@ class Recipient(Enum):
     CAMPAIGN = "campaign"
 
 
-_MAX_DISCLOSURE = 2**32 - 1
-_MAX_EPOCH = 2**63 - 1
-
-
-def _integer(value, low, high):
-    return type(value) is int and low <= value <= high
+def _collection_id(collection):
+    """Read the synced value on the main thread. A closing collection is unverified."""
+    if collection is None:
+        return None
+    try:
+        value = collection.get_config(COLLECTION_KEY, None)
+    except Exception:
+        return None
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = UUID(value)
+    except ValueError:
+        return None
+    return value if str(parsed) == value and parsed.version == 4 else None
 
 
 def _valid(choice):
-    """The exact per-recipient form; a missing or malformed epoch is never enrollment."""
+    """Refuse extra fields, including old device epochs."""
     if not isinstance(choice, dict):
         return False
-    kind = choice.get("kind")
-    if kind in ("undecided", "opted_out"):
+    if choice.get("kind") in ("undecided", "opted_out"):
         return set(choice) == {"kind"}
-    if kind != "enrolled" or set(choice) != {"kind", "disclosure", "epoch"}:
+    if choice.get("kind") != "enrolled" or set(choice) != {"kind", "disclosure"}:
         return False
-    return _integer(choice["disclosure"], 1, _MAX_DISCLOSURE) and _integer(choice["epoch"], 0, _MAX_EPOCH)
-
-
-def _mapping(value):
-    return value if isinstance(value, dict) else {}
+    disclosure = choice["disclosure"]
+    return type(disclosure) is int and 1 <= disclosure <= _MAX_DISCLOSURE
 
 
 class Choices:
-    """A settings view's captured profile and account. Only local opt-out is possible."""
+    """One view's original collection, profile and authenticated session."""
 
-    def __init__(self, profile, api, is_current):
-        self._profile = profile
-        self._scope = (api.base, api.user) if api is not None and api.configured else None
-        self._is_current = is_current
+    def __init__(self, collection, api, is_current):
+        self._collection = collection
+        self._api = api
+        self._current = is_current
+        self._id = _collection_id(collection) if api.configured and is_current() else None
+        self._enrolled = set()
 
-    def current(self):
-        return self._profile is not None and self._scope is not None and self._is_current()
+    def fetch(self):
+        """Background GET for the captured account. No caller sends it in this build."""
+        if self._id is None:
+            return None
+        return self._api._request(f"/api/donations/{self._api.user}/{self._id}")
 
-    def _record(self):
-        base, user = self._scope
-        accounts = _mapping(self._profile.get(PROFILE_KEY))
-        record = _mapping(_mapping(accounts.get(base)).get(user))
-        # Never interpret an older flat record or an invalid recipient record as consent.
-        if set(record) != {recipient.value for recipient in Recipient} or not all(_valid(choice) for choice in record.values()):
-            return {}
-        return record
+    def _matches(self):
+        return self._id is not None and self._current() and _collection_id(self._collection) == self._id
+
+    def accept(self, answer):
+        """Main-thread completion. Pass None on failure, never an old response."""
+        self._enrolled.clear()
+        if not self._matches() or not isinstance(answer, dict):
+            return
+        if set(answer) != {"id", "consent"} or answer["id"] != self._id:
+            return
+        record = answer["consent"]
+        if not isinstance(record, dict) or set(record) != {item.value for item in Recipient}:
+            return
+        if not all(_valid(choice) for choice in record.values()):
+            return
+        self._enrolled = {item for item in Recipient if record[item.value]["kind"] == "enrolled"}
 
     def enrolled(self, recipient):
-        """The saved choice for display only, never permission to upload."""
-        return self.current() and self._record().get(recipient.value, {}).get("kind") == "enrolled"
-
-    def stop(self, recipient):
-        """Record an explicit, local opt-out for that recipient even when offline.
-
-        Reject a stale profile, session or an absent enrollment. Nothing prompts, enrolls or
-        transfers data here. Only the opted-out recipient's choice changes.
-        """
-        if not self.enrolled(recipient):
-            return False
-        base, user = self._scope
-        accounts = dict(_mapping(self._profile.get(PROFILE_KEY)))
-        users = dict(_mapping(accounts.get(base)))
-        users[user] = dict(self._record(), **{recipient.value: {"kind": "opted_out"}})
-        accounts[base] = users
-        self._profile[PROFILE_KEY] = accounts
-        return True
+        """Read-only setting. An account or collection change invalidates this view."""
+        if self._enrolled and not self._matches():
+            self._enrolled.clear()
+        return recipient in self._enrolled

@@ -47,7 +47,7 @@ from .client import (
     sign_up,
 )
 from .deck_completion import deck_snapshots, study_day
-from . import copies_ui, countdowns, countdowns_ui, deck_names, donation, ease_resend, help_ui, mood_debug_ui, optimize_reminder_ui, preferences, preview, review_offsets, rwkv_stats, settings_sync
+from . import copies_ui, countdowns, countdowns_ui, deck_names, donation, ease_resend, help_ui, mood_debug_ui, optimize_reminder_ui, preferences, preview, review_offsets, rwkv_stats, scheduler_info, settings_sync
 
 MARK_KEY = "ankiquestUploadedThrough"
 RECENT_KEY = "ankiquestRecentUploads"
@@ -151,6 +151,13 @@ class _AskingUpdate:
     box: "QMessageBox"
 
 
+@dataclass(eq=False)
+class _CheckingUpdate:
+    profile: dict
+    channel: str
+    quiet: bool
+
+
 @dataclass(frozen=True, eq=False)
 class _DownloadingUpdate:
     folder: tempfile.TemporaryDirectory
@@ -191,7 +198,7 @@ class _Retry(Enum):
 state = {
     # Idle, uploading, waiting for a retry, or holding the last failure.
     "upload": None,
-    # Idle (None), asking the player, or downloading the accepted update.
+    # Idle (None), checking, asking the player, or downloading the accepted update.
     "update_offer": None,
     # A poll belongs to one open profile and credential.
     "polling": None,
@@ -920,8 +927,7 @@ def _rwkv_block(tr):
     from .language import percent, plural
 
     collection = mw.col
-    backend = getattr(collection, "_backend", None)
-    if getattr(backend, "rwkv_offline_forecast", None) is None:
+    if not rwkv_stats.supports_rwkv(collection):
         _RWKV_BLOCK = None
         return ""
     revision = collection.mod
@@ -1341,7 +1347,7 @@ def open_settings():
         on_decks=open_deck_notifications, on_privacy=_open_privacy, on_countdowns=open_countdowns,
         on_two_factor=_open_two_factor,
         on_debug=open_mood_debug,
-        donation_choices=donation.Choices(target.prefs, original, lambda: target.current(client())),
+        donation_choices=donation.Choices(target.collection, original, lambda: target.current(client())),
     )
     if values is None:
         return
@@ -1553,10 +1559,17 @@ def on_profile_open():
     _moments._transition(mw.state, None)
 
 
-def _update_pending(quiet):
+def _update_pending(quiet, channel, profile):
     offer = state["update_offer"]
     if offer is None:
         return False
+    if isinstance(offer, _CheckingUpdate):
+        # A manual check joins the same request, but needs to hear its result.
+        if offer.profile is not profile or offer.channel != channel:
+            return False
+        if not quiet:
+            offer.quiet = False
+        return True
     if not quiet:
         if isinstance(offer, _AskingUpdate):
             offer.box.show()
@@ -1571,39 +1584,43 @@ def check_updates(quiet=True):
     # Builds without --updates github (AnkiWeb, local copies) never look for updates.
     if updates.SOURCE is not updates.UpdateSource.GITHUB:
         return
-    # A manual check brings the open offer forward or reports the download in progress.
-    if _update_pending(quiet):
+    channel = config().get("update_channel", "stable")
+    profile = mw.pm.profile
+    if profile is None:
+        return
+    # A manual check joins a lookup, brings an open offer forward or reports the download.
+    if _update_pending(quiet, channel, profile):
         return
     # The packager writes version.json next to build.json, so a GitHub build always has one.
     current = updates.installed(ADDON_DIR)
     if current is None:
         return
-    channel = config().get("update_channel", "stable")
-    profile = mw.pm.profile
-    if profile is None:
-        return
 
     from anki.utils import int_version
 
     point = int_version()
+    checking = state["update_offer"] = _CheckingUpdate(profile, channel, quiet)
 
     def done(future):
-        if mw.pm.profile is not profile or _update_pending(quiet):
+        if state["update_offer"] is not checking:
+            return
+        state["update_offer"] = None
+        if mw.pm.profile is not profile or config().get("update_channel", "stable") != channel:
             return
         try:
             candidate = future.result()
         except Exception as e:
-            if not quiet:
+            if not checking.quiet:
                 failed(tr("AnkiQuest: could not check for updates (%s)"), e)
             return
         if not updates.newer(candidate, current):
-            if not quiet:
+            if not checking.quiet:
                 tooltip(tr("AnkiQuest is up to date (%s).") % updates.label(current))
             return
         if updates.refused(profile, candidate, point):
             # A remembered refusal keeps quiet checks silent, but a manual check says
             # why nothing is offered instead of claiming to be up to date.
-            if not quiet:
+            if not checking.quiet:
                 tooltip(tr("AnkiQuest: this update is incompatible with your Anki version. Your installed add-on was kept."))
             return
         offer_update(candidate, point)
@@ -1664,7 +1681,7 @@ def _download_update(candidate, point, profile):
                 state["update_offer"] = None
             download.folder.cleanup()
 
-    mw.taskman.run_in_background(lambda: updates.download(candidate["url"], target), done)
+    mw.taskman.run_in_background(lambda: updates.download(candidate, target), done)
 
 
 def _close_profile_work():
@@ -1760,6 +1777,7 @@ add_action(tr("Study companion"), lambda: open_companion())
 copies_ui.setup(mw, lambda: client(), lambda: state["companion"], _tools)
 add_action(tr("Website"), open_website, WEBSITE_SHORTCUT)
 add_action(tr("Settings"), open_settings)
+add_action(tr("Preset schedulers"), lambda: scheduler_info.show(mw, tr))
 if updates.SOURCE is updates.UpdateSource.GITHUB:
     add_action(tr("Check for updates"), lambda: check_updates(quiet=False))
 help_ui.setup(mw, _tools)

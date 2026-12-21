@@ -198,6 +198,11 @@ def too_large(count):
     return count > MAX_CARDS
 
 
+def supports_rwkv(col):
+    """The RWKV backend API exists even when the model is not loaded."""
+    return callable(getattr(getattr(col, "_backend", None), "rwkv_offline_forecast", None))
+
+
 def recalls(col):
     """Every review card's RWKV recall, or None while the backend cannot forecast."""
     # Plain Anki has no RWKV backend call; a failing call is a real error again.

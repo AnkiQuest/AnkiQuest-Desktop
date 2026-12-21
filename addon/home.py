@@ -850,8 +850,10 @@ def on_js_message(handled, message, context):
 def remaining_cards():
     try:
         return sum(mw.col.sched.counts())
-    except Exception:
-        return 0
+    except Exception as error:
+        # A scheduler failure is not an empty queue. Keep the recap's review count.
+        print("ankiquest remaining cards:", type(error).__name__)
+        return None
 
 
 def on_state_change(new_state, old_state):

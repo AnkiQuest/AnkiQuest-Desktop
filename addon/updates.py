@@ -1,6 +1,7 @@
 """Finds newer add-on builds on GitHub: `addon-<n>` releases, or the rolling `addon-nightly` pre-release.
 Only builds packaged with `--updates github` use it; see `SOURCE`."""
 
+import hashlib
 import json
 import re
 from enum import Enum
@@ -13,6 +14,9 @@ from .links import REPO
 RELEASES_URL = "https://api.github.com/repos/%s/releases?per_page=50" % REPO
 NIGHTLY_URL = "https://github.com/%s/releases/download/addon-nightly/" % REPO
 TAG = re.compile(r"addon-([1-9][0-9]*)")
+SHA256 = re.compile(r"[0-9a-f]{64}")
+SUM_LINE = re.compile(r"([0-9a-f]{64}) [ *]([A-Za-z0-9._-]+)")
+SUMS = "SHA256SUMS"
 DAY_MS = 86_400_000
 
 
@@ -103,8 +107,31 @@ def _package(release, point):
     return next((assets[build.package] for build in builds(point) if build.package in assets), None)
 
 
+def _asset_digest(asset):
+    """GitHub's recorded digest can also verify older stable assets without a manifest."""
+    digest = asset.get("digest")
+    if digest is None:
+        return None
+    if isinstance(digest, str) and digest.startswith("sha256:") and SHA256.fullmatch(digest[7:]):
+        return digest[7:]
+    raise ValueError("the GitHub asset checksum is invalid")
+
+
+def _manifest_digest(data, package):
+    hashes = {}
+    for line in data.decode("ascii").splitlines():
+        match = SUM_LINE.fullmatch(line)
+        if not match or match[2] in hashes:
+            raise ValueError("the add-on checksum manifest is invalid")
+        hashes[match[2]] = match[1]
+    if package not in hashes:
+        raise ValueError("the add-on checksum is missing")
+    return hashes[package]
+
+
 def latest_stable(point, get=fetch):
     best = None
+    best_asset = best_sums = None
     for release in json.loads(get(RELEASES_URL)):
         match = TAG.fullmatch(release.get("tag_name", ""))
         if not match or release.get("draft") or release.get("prerelease"):
@@ -112,6 +139,16 @@ def latest_stable(point, get=fetch):
         asset = _package(release, point)
         if asset and (best is None or int(match.group(1)) > best["release"]):
             best = {"release": int(match.group(1)), "nightly": 0, "commit": "", "url": asset["browser_download_url"]}
+            best_asset = asset
+            best_sums = next((item for item in release.get("assets", []) if item.get("name") == SUMS), None)
+    if best is not None:
+        digest = _asset_digest(best_asset)
+        if best_sums is not None:
+            selected = _manifest_digest(get(best_sums["browser_download_url"]), best_asset["name"])
+            if digest is not None and digest != selected:
+                raise ValueError("the add-on checksum disagrees with GitHub")
+            digest = selected
+        best["sha256"] = digest
     return best
 
 
@@ -151,7 +188,9 @@ def latest_nightly(point, get=fetch):
     release, nightly = version.get("release"), version.get("nightly")
     if not isinstance(release, int) or release <= 0 or not isinstance(nightly, int) or nightly < 0:
         return None
-    return {"release": release, "nightly": nightly, "commit": str(version.get("commit", "")), "url": NIGHTLY_URL + build.package}
+    # Bind the checksum to the advertised version, not the current contents of the rolling URL.
+    return {"release": release, "nightly": nightly, "commit": str(version.get("commit", "")),
+            "url": NIGHTLY_URL + build.package, "sha256": version.get("sha256")}
 
 
 def available(channel, point, get=fetch):
@@ -191,8 +230,14 @@ def remember_refused(profile, candidate, point):
     profile[REFUSED_KEY] = _identity(candidate) + (point,)
 
 
-def download(url, target, get=fetch):
-    data = get(url, timeout=120)
+def download(candidate, target, get=fetch):
+    """Verify release bytes before writing them. Checksums do not authenticate the publisher."""
+    digest = candidate.get("sha256")
+    if not isinstance(digest, str) or not SHA256.fullmatch(digest):
+        raise ValueError("the add-on update has no valid SHA-256 checksum")
+    data = get(candidate["url"], timeout=120)
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise ValueError("the add-on update checksum does not match")
     if not data.startswith(b"PK"):
         raise ValueError("the download is not an add-on package")
     Path(target).write_bytes(data)

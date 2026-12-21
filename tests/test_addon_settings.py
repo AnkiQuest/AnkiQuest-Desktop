@@ -17,12 +17,12 @@ class SettingsMenu(unittest.TestCase):
         menu = self.addon._tools
         self.mw.form.menuTools.addAction.assert_called_once_with(menu.menuAction())
 
-        # Nine destinations, then the help entries: Rate AnkiQuest's submenu, the changelog and
+        # Ten destinations, then the help entries: Rate AnkiQuest's submenu, the changelog and
         # Report a bug (help_ui, tested in qt_help.py). A build without updates has no update check.
-        self.assertEqual(12, menu.addAction.call_count)
+        self.assertEqual(13, menu.addAction.call_count)
         menu.addSeparator.assert_called_once_with()
         self.assertEqual(
-            ["Today", "Inbox", "Friends", "Countdowns", "Study companion", "Website", "Settings"],
+            ["Today", "Inbox", "Friends", "Countdowns", "Study companion", "Website", "Settings", "Preset schedulers"],
             [call.args[0] for call in self.addon.QAction.call_args_list],
         )
         self.assertEqual(
@@ -57,6 +57,12 @@ class SettingsMenu(unittest.TestCase):
     def test_friends_menu_opens_the_native_window(self):
         connections = self.addon.QAction.return_value.triggered.connect.call_args_list
         self.assertIn(self.addon.home._open_friends, [call.args[0] for call in connections])
+
+    def test_preset_schedulers_menu_opens_the_report(self):
+        connections = self.addon.QAction.return_value.triggered.connect.call_args_list
+        with patch.object(self.addon.scheduler_info, "show") as show:
+            connections[-1].args[0]()
+        show.assert_called_once_with(self.mw, self.addon.tr)
 
     def test_saved_choices_refresh_after_invalidating_an_older_poll(self):
         saved = self.saved_callback()

@@ -316,8 +316,10 @@ class RealAnki(unittest.TestCase):
                 # The installed build.json turns the update check on.
                 self.assertIs(module.updates.UpdateSource.GITHUB, module.updates.SOURCE)
                 self.check_update_offer(module, mw)
-                # Ten destinations, a separator, then Rate AnkiQuest, AnkiQuest changelog and Report a bug.
-                self.assertEqual(14, len(module._tools.actions()))
+                # Eleven destinations, a separator, then Rate AnkiQuest, AnkiQuest changelog and Report a bug.
+                actions = module._tools.actions()
+                self.assertEqual(15, len(actions))
+                self.assertEqual(1, sum(action.text() == "Preset schedulers" for action in actions))
                 today = next(action for action in module._tools.actions() if action.text() == "Today")
                 api = Mock(configured=False, base="https://example.test", user="sam")
                 with patch.object(module, "client", return_value=api), patch.object(module, "open_account") as sign_in, \

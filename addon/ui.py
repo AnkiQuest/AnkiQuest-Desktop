@@ -518,6 +518,7 @@ def settings_dialog(
     upload = QPushButton(tr("Upload everything again"))
     upload.clicked.connect(on_upload_all)
     data.addWidget(upload)
+    donations = donation_ui.Controls(data, donation_choices)
 
     rank = QCheckBox(tr("Tell me when my place on the leaderboard changes"))
     rank.setChecked(bool(config.get("notify_rank", True)))
@@ -551,7 +552,6 @@ def settings_dialog(
 
     # A synced setting, together with the reminder's snooze and dismissal.
     optimize_values = optimize_reminder_ui.settings_switch(groups["app"], config)
-    donations = donation_ui.Controls(groups["app"], donation_choices)
 
     # This device's switch for the settings above that follow the account.
     sync = QCheckBox(tr("Sync settings"))
