@@ -8,9 +8,9 @@ from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
 
-from aqt.qt import QCoreApplication, QEvent, QLabel, QLineEdit, QPushButton, Qt
+from aqt.qt import QComboBox, QCoreApplication, QDialog, QEvent, QLabel, QLineEdit, QPushButton, Qt
 from addon_loader import load_in_package
-from qt_support import app, finish, main_window
+from qt_support import app, complete, finish, main_window
 
 ui = load_in_package("activity_qt", "inbox_ui")
 client = load_in_package("activity_qt", "client")
@@ -39,6 +39,57 @@ class Activity(unittest.TestCase):
 
     def finish(self, index=0, error=None):
         finish(self.tasks, index, error)
+
+    def test_reports_require_confirmation_and_use_the_received_item(self):
+        self.page["items"][0]["kind"] = "message"
+        self.dialog.reload()
+        self.finish()
+        self.assertNotIn("Report", [b.text() for b in self.dialog.findChildren(QPushButton)])
+
+        with patch.object(ui.reports, "available", return_value=True):
+            self.dialog.reload()
+            self.finish()
+            row = self.dialog._inbox._rows.itemAt(0).widget()
+            report = next(b for b in row.findChildren(QPushButton) if b.text() == "Report")
+            self.api._request = Mock(return_value={"receipt": "a" * 64})
+            report.click()
+            dialog = self.dialog.findChild(QDialog)
+            buttons = {b.text(): b for b in dialog.findChildren(QPushButton)}
+            self.assertFalse(buttons["Send report"].isEnabled())
+            dialog.findChild(QComboBox).setCurrentIndex(1)
+            self.assertEqual(self.tasks, [])
+            buttons["Send report"].click()
+            buttons["Send report"].click()
+            self.assertEqual(len(self.tasks), 1)
+            self.finish(error=OSError("private"))
+            self.assertTrue(buttons["Send report"].isEnabled())
+            self.assertNotIn("private", " ".join(label.text() for label in dialog.findChildren(QLabel)))
+            buttons["Send report"].click()
+            self.finish()
+            self.api._request.assert_called_once_with("/api/reports/hill",
+                                                      {"source": {"notification": 4}, "reason": "harassment"})
+            buttons["Withdraw report"].click()
+            self.finish()
+            self.api._request.assert_called_with("/api/reports/hill/" + "a" * 64, method="DELETE")
+            self.assertTrue(buttons["Withdraw report"].isHidden())
+
+    def test_report_does_not_follow_an_account_switch(self):
+        with patch.object(ui.reports, "available", return_value=True):
+            self.page["items"][0]["kind"] = "message"
+            self.dialog.reload()
+            self.finish()
+            row = self.dialog._inbox._rows.itemAt(0).widget()
+            next(b for b in row.findChildren(QPushButton) if b.text() == "Report").click()
+            dialog = self.dialog.findChild(QDialog)
+            dialog.findChild(QComboBox).setCurrentIndex(0)
+            next(b for b in dialog.findChildren(QPushButton) if b.text() == "Send report").click()
+            original = self.api
+            original._request.reset_mock()
+            self.api = client.Client("https://quest.test", "else", "new")
+            self.api._request = Mock()
+            complete(self.tasks.pop())
+            original._request.assert_not_called()
+            self.api._request.assert_not_called()
 
     def test_a_late_load_cannot_touch_a_deleted_dialog(self):
         self.dialog.reload()

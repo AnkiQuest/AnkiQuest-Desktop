@@ -23,7 +23,7 @@ from aqt.qt import (
     Qt,
 )
 
-from . import activity, board, inbox, preferences, share, share_ui
+from . import activity, board, inbox, preferences, reports, reports_ui, share, share_ui
 from .language import tr
 
 SHORTCUT = "Ctrl+Shift+M"
@@ -290,6 +290,11 @@ def _row(entry, context):
         # Qt retains the button; retain its Python controller for the row's lifetime.
         frame._deck_alerts = _DeckAlerts(entry["sender"], context, status)
         _add_button(buttons, frame._deck_alerts._button)
+    source = reports.notification(context.api, entry) if reports.available(context.api) else None
+    if source is not None:
+        report = reports_ui.button(context.dialog, context.api, context._owns, context.run, lambda: source)
+        if report is not None:
+            _add_button(buttons, report)
     goal_label = tr("View invitation") if entry.get("action_required") else tr("View friend goal")
     website = QPushButton(goal_label if inbox.challenge_target(entry) is not None else tr("Open on the website"))
 

@@ -2687,3 +2687,57 @@ PORTUGUESE.update({
     "Remind me to optimize presets": "Lembrar-me de otimizar as predefinições",
     "When Optimize All Presets last ran at least 30 days and 1,000 reviews ago": "Quando “Otimizar todas as predefinições” foi executado há pelo menos 30 dias e 1000 revisões",
 })
+
+# Reports
+SPANISH.update({
+    "Report": "Denunciar",
+    "Choose a reason": "Elige un motivo",
+    "Spam": "Spam",
+    "Harassment": "Acoso",
+    "Other": "Otro",
+    "Send report": "Enviar denuncia",
+    "Report sent": "Denuncia enviada",
+    "Withdraw report": "Retirar denuncia",
+    "Report withdrawn": "Denuncia retirada",
+    "The server stores your username. Operators see the selected item, its author and your reason. Reporting does not mute anyone. Reports are deleted 30 days after resolution or 90 days after submission, whichever comes first.": "El servidor guarda tu nombre de usuario. Los operadores ven el contenido seleccionado, su autor y el motivo. Denunciar no silencia a nadie. Las denuncias se eliminan 30 días después de su resolución o 90 días después del envío, lo que ocurra primero.",
+    "Could not complete the report action. Try again.": "No se pudo completar la acción de la denuncia. Inténtalo de nuevo.",
+})
+GERMAN.update({
+    "Report": "Melden",
+    "Choose a reason": "Grund auswählen",
+    "Spam": "Spam",
+    "Harassment": "Belästigung",
+    "Other": "Sonstiges",
+    "Send report": "Meldung senden",
+    "Report sent": "Meldung gesendet",
+    "Withdraw report": "Meldung zurückziehen",
+    "Report withdrawn": "Meldung zurückgezogen",
+    "The server stores your username. Operators see the selected item, its author and your reason. Reporting does not mute anyone. Reports are deleted 30 days after resolution or 90 days after submission, whichever comes first.": "Der Server speichert deinen Benutzernamen. Die Betreiber sehen den ausgewählten Inhalt, dessen Verfasser und deinen Grund. Eine Meldung schaltet niemanden stumm. Sie wird 30 Tage nach Abschluss oder 90 Tage nach Eingang gelöscht, je nachdem, was zuerst eintritt.",
+    "Could not complete the report action. Try again.": "Die Aktion für diese Meldung ist fehlgeschlagen. Versuche es erneut.",
+})
+FRENCH.update({
+    "Report": "Signaler",
+    "Choose a reason": "Choisis un motif",
+    "Spam": "Spam",
+    "Harassment": "Harcèlement",
+    "Other": "Autre",
+    "Send report": "Envoyer le signalement",
+    "Report sent": "Signalement envoyé",
+    "Withdraw report": "Retirer le signalement",
+    "Report withdrawn": "Signalement retiré",
+    "The server stores your username. Operators see the selected item, its author and your reason. Reporting does not mute anyone. Reports are deleted 30 days after resolution or 90 days after submission, whichever comes first.": "Le serveur enregistre ton nom d’utilisateur. Les opérateurs voient le contenu sélectionné, son auteur et ton motif. Un signalement ne met personne en sourdine. Il est supprimé 30 jours après sa résolution ou 90 jours après son envoi, selon la première de ces échéances.",
+    "Could not complete the report action. Try again.": "Impossible de terminer cette action sur le signalement. Réessaie.",
+})
+PORTUGUESE.update({
+    "Report": "Denunciar",
+    "Choose a reason": "Escolhe um motivo",
+    "Spam": "Spam",
+    "Harassment": "Assédio",
+    "Other": "Outro",
+    "Send report": "Enviar denúncia",
+    "Report sent": "Denúncia enviada",
+    "Withdraw report": "Retirar denúncia",
+    "Report withdrawn": "Denúncia retirada",
+    "The server stores your username. Operators see the selected item, its author and your reason. Reporting does not mute anyone. Reports are deleted 30 days after resolution or 90 days after submission, whichever comes first.": "O servidor guarda o teu nome de utilizador. Os operadores veem o conteúdo selecionado, o autor e o teu motivo. Denunciar não silencia ninguém. A denúncia é eliminada 30 dias após a resolução ou 90 dias após o envio, consoante o que ocorrer primeiro.",
+    "Could not complete the report action. Try again.": "Não foi possível concluir a ação da denúncia. Tenta novamente.",
+})

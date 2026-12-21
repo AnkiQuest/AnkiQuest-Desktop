@@ -4,7 +4,7 @@ from enum import Enum, auto
 
 from aqt.qt import QApplication, QCheckBox, QComboBox, QDialog, QGridLayout, QHBoxLayout, QLineEdit, QPushButton, QTabWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, Qt
 
-from . import inbox, share_ui, social_data
+from . import inbox, reports, reports_ui, share_ui, social_data
 from .language import tr
 from .social_data import _Social
 
@@ -126,6 +126,10 @@ class _Window:
             button.clicked.connect(lambda _checked=False, index=index: self._person_action(index))
             actions.addWidget(button)
             self._person_buttons.append(button)
+        self._profile_report = self._report_button(self._profile_source)
+        if self._profile_report is not None:
+            self._profile_report.hide()
+            actions.addWidget(self._profile_report)
         actions.addStretch(1)
         layout.addLayout(actions)
         add = QHBoxLayout()
@@ -137,6 +141,13 @@ class _Window:
         add.addWidget(self._add)
         layout.addLayout(add)
         self._tabs.addTab(page, tr("Friends"))
+
+    def _report_button(self, source):
+        return reports_ui.button(self._dialog, self._api, self._owns, self._addon.mw.taskman.run_in_background, source)
+
+    def _profile_source(self):
+        person = self._person()
+        return reports.profile(self._api, person[1]) if person else None
 
     def _person(self):
         item = self._people_tree.currentItem()
@@ -158,6 +169,8 @@ class _Window:
                 (_Social.UNMUTE, tr("Unmute")) if muted else (_Social.MUTE, tr("Mute"))]
 
     def _person_selected(self):
+        if self._profile_report is not None:
+            self._profile_report.setVisible(self._profile_source() is not None)
         choices = self._person_choices()
         for index, button in enumerate(self._person_buttons):
             button.setVisible(index < len(choices))
@@ -254,6 +267,10 @@ class _Window:
         self._leave.clicked.connect(lambda: self._group_action(_Social.LEAVE))
         for index, button in enumerate((self._copy, self._new_invite, self._remove, self._leave)):
             actions.addWidget(button, index // 2, index % 2)
+        self._group_report = self._report_button(lambda: reports.group(self._group()))
+        if self._group_report is not None:
+            self._group_report.hide()
+            actions.addWidget(self._group_report, 2, 0)
         layout.addLayout(actions)
         join = QHBoxLayout()
         self._invite_field = QLineEdit()
@@ -285,6 +302,8 @@ class _Window:
             self._members.addTopLevelItem(item)
         self._members.resizeColumnToContents(0)
         owner = bool(group and group["owner"])
+        if self._group_report is not None:
+            self._group_report.setVisible(reports.group(group) is not None)
         self._rename.setEnabled(owner)
         self._new_invite.setEnabled(owner)
         self._copy.setEnabled(bool(owner and group.get("invite")))
