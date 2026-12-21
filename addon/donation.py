@@ -6,11 +6,18 @@ displayed choice to authorize an export, enrollment or retraction.
 """
 
 from enum import Enum
+from typing import NamedTuple
 from uuid import UUID
 
+from . import native_rules
 
 COLLECTION_KEY = "donationCampaignCollectionId"
 _MAX_DISCLOSURE = 2**32 - 1
+
+
+class Export(Enum):
+    AVAILABLE = "available"
+    MISSING = "missing"
 
 
 class Recipient(Enum):
@@ -47,6 +54,56 @@ def _valid(choice):
     return type(disclosure) is int and 1 <= disclosure <= _MAX_DISCLOSURE
 
 
+def _record(answer, collection_id):
+    """Only a successful lookup for an unregistered ID can return two undecided choices."""
+    if not isinstance(answer, dict) or set(answer) != {"id", "consent"} or answer["id"] != collection_id:
+        return None
+    record = answer["consent"]
+    if not isinstance(record, dict) or set(record) != {item.value for item in Recipient}:
+        return None
+    if not all(_valid(choice) for choice in record.values()):
+        return None
+    if sum(choice["kind"] == "undecided" for choice in record.values()) == 1:
+        return None
+    return record
+
+
+def _choice(rules, choice):
+    if choice["kind"] == "enrolled":
+        return rules.RecipientConsent.ENROLLED(disclosure=choice["disclosure"])
+    if choice["kind"] == "opted_out":
+        return rules.RecipientConsent.OPTED_OUT()
+    if choice["kind"] == "undecided":
+        return rules.RecipientConsent.UNDECIDED()
+    raise ValueError(choice["kind"])
+
+
+def _consent(rules, record):
+    if record is None:
+        return None
+    return rules.DonationConsent(server=_choice(rules, record["server"]), campaign=_choice(rules, record["campaign"]))
+
+
+def _uploads(record, recipient, disclosure, export):
+    """Only for a fresh reply from _record. The fixture also tests missing and invalid states."""
+    rules = native_rules.load()
+    if rules is None or not hasattr(rules, "RecipientConsent"):
+        return False
+    try:
+        allowed = rules.donation_uploads(
+            _consent(rules, record), rules.DonationRecipient[recipient.name], disclosure, rules.DonationExport[export.name]
+        )
+        return allowed is True
+    except Exception:
+        # A missing or incompatible library cannot authorize a transfer.
+        return False
+
+
+class _Reply(NamedTuple):
+    lookup: object
+    answer: object
+
+
 class Choices:
     """One view's original collection, profile and authenticated session."""
 
@@ -55,33 +112,46 @@ class Choices:
         self._api = api
         self._current = is_current
         self._id = _collection_id(collection) if api.configured and is_current() else None
-        self._enrolled = set()
-
-    def fetch(self):
-        """Background GET for the captured account. No caller sends it in this build."""
-        if self._id is None:
-            return None
-        return self._api._request(f"/api/donations/{self._api.user}/{self._id}")
+        # Unknown, the one pending GET, or the recipients in its verified reply.
+        self._state = None
 
     def _matches(self):
-        return self._id is not None and self._current() and _collection_id(self._collection) == self._id
+        if self._id is not None and self._current() and _collection_id(self._collection) == self._id:
+            return True
 
-    def accept(self, answer):
-        """Main-thread completion. Pass None on failure, never an old response."""
-        self._enrolled.clear()
-        if not self._matches() or not isinstance(answer, dict):
-            return
-        if set(answer) != {"id", "consent"} or answer["id"] != self._id:
-            return
-        record = answer["consent"]
-        if not isinstance(record, dict) or set(record) != {item.value for item in Recipient}:
-            return
-        if not all(_valid(choice) for choice in record.values()):
-            return
-        self._enrolled = {item for item in Recipient if record[item.value]["kind"] == "enrolled"}
+        # A conflicting sync permanently invalidates the view, even if the old ID returns.
+        self._id = self._state = None
+        return False
+
+    def begin(self):
+        """Main thread. Return the background GET. No caller sends it in this build."""
+        if not self._matches():
+            return None
+        lookup = self._state = object()
+        get, collection_id = self._api.donation, self._id
+
+        # The background work captures the original request, never the live collection.
+        return lambda: _Reply(lookup, get(collection_id))
+
+    def _take(self, reply):
+        """Main thread. Only the newest request may complete, and only once."""
+        if self._state is None or not isinstance(reply, _Reply) or reply.lookup is not self._state or not self._matches():
+            return None
+        self._state = None
+        return _record(reply.answer, self._id)
+
+    def accept(self, reply):
+        record = self._take(reply)
+        if record is not None:
+            self._state = frozenset(item for item in Recipient if record[item.value]["kind"] == "enrolled")
+
+    def uploads(self, reply, recipient, disclosure, export):
+        """Consume a separate fresh GET for each check. No transfer runs in this build."""
+        record = self._take(reply)
+        if record is None or type(disclosure) is not int or not 1 <= disclosure <= _MAX_DISCLOSURE:
+            return False
+        return _uploads(record, recipient, disclosure, export)
 
     def enrolled(self, recipient):
-        """Read-only setting. An account or collection change invalidates this view."""
-        if self._enrolled and not self._matches():
-            self._enrolled.clear()
-        return recipient in self._enrolled
+        """A read-only setting. A transfer would need its own fresh lookup."""
+        return self._matches() and isinstance(self._state, frozenset) and recipient in self._state
