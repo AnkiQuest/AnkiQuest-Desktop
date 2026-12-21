@@ -27,7 +27,7 @@ from .decks import label, ordered
 from .language import tr
 from .share import face_path
 from .today_ui import settings_section
-from . import companion_art, help_ui, mood_debug_ui, optimize_reminder_ui, reminders_ui, settings_sync, updates
+from . import companion_art, donation_ui, help_ui, mood_debug_ui, optimize_reminder_ui, reminders_ui, settings_sync, updates
 from .profile_choice import Profile
 
 # Anki-tan's CC BY-SA 4.0 licence asks for this credit; Android shows the same on its About screen.
@@ -428,7 +428,7 @@ def _name_section(parent, layout, taskman, api, current, on_saved, open_link):
 def settings_dialog(
     parent, config, on_test, on_upload_all, companion="aki", on_account=None, *,
     extra=None, on_manage=None, on_decks=None, on_privacy=None, on_two_factor=None, on_countdowns=None,
-    on_debug=None,
+    on_debug=None, donation_choices=None,
 ):
     """One scrollable dialog. Server sections save only for the account they loaded."""
     dialog = QDialog(parent)
@@ -551,6 +551,7 @@ def settings_dialog(
 
     # A synced setting, together with the reminder's snooze and dismissal.
     optimize_values = optimize_reminder_ui.settings_switch(groups["app"], config)
+    donations = donation_ui.Controls(groups["app"], donation_choices)
 
     # This device's switch for the settings above that follow the account.
     sync = QCheckBox(tr("Sync settings"))
@@ -590,6 +591,7 @@ def settings_dialog(
             panel.setEnabled(signed_in and not changed)
         reminders._set_account(reminders_ui._Account.SAVED if signed_in and not changed else reminders_ui._Account.STAGED)
         upload.setEnabled(signed_in and not changed)
+        donations.current(signed_in and not changed)
         account_note.setVisible(changed)
 
     for field in (url, user, token):

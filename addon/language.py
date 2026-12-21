@@ -2667,3 +2667,25 @@ PORTUGUESE.update({
     "Remind me to optimize presets": "Lembrar-me de otimizar as predefinições",
     "When Optimize All Presets last ran at least 30 days and 1,000 reviews ago": "Quando “Otimizar todas as predefinições” foi executado há pelo menos 30 dias e 1000 revisões",
 })
+
+# Donation choices match the Android recipient labels.
+SPANISH.update({
+    "Donate review data to AnkiQuest": "Donar datos de repasos a AnkiQuest",
+    "Donate review data to the RWKV campaign": "Donar datos de repasos a la campaña RWKV",
+    "This version of Anki can't make the donation export": "Esta versión de Anki no puede crear la exportación de la donación",
+})
+GERMAN.update({
+    "Donate review data to AnkiQuest": "Wiederholungsdaten an AnkiQuest spenden",
+    "Donate review data to the RWKV campaign": "Wiederholungsdaten an die RWKV-Aktion spenden",
+    "This version of Anki can't make the donation export": "Diese Anki-Version kann den Spenden-Export nicht erstellen",
+})
+FRENCH.update({
+    "Donate review data to AnkiQuest": "Donner les données de révisions à AnkiQuest",
+    "Donate review data to the RWKV campaign": "Donner les données de révisions à la campagne RWKV",
+    "This version of Anki can't make the donation export": "Cette version d’Anki ne peut pas créer l’export du don",
+})
+PORTUGUESE.update({
+    "Donate review data to AnkiQuest": "Doar dados de revisões ao AnkiQuest",
+    "Donate review data to the RWKV campaign": "Doar dados de revisões à campanha RWKV",
+    "This version of Anki can't make the donation export": "Esta versão do Anki não consegue criar a exportação da doação",
+})
