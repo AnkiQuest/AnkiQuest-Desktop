@@ -18,6 +18,8 @@ def load(name):
 class Server(BaseHTTPRequestHandler):
     received = []
     headers = []
+    owner_reads = []
+    owner = "zoe"
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -36,6 +38,14 @@ class Server(BaseHTTPRequestHandler):
         elif self.path == "/api/username/ana":
             if body.get("user") == "taken":
                 self.answer(409, {"error": "That username is taken."})
+            elif body.get("user") == "stale":
+                self.answer(401, {"error": "Sign in first."})
+            elif body.get("user") == "drop":
+                self.close_connection = True
+            elif body.get("user") == "malformed":
+                self.answer(200, {"display": "Ana"})
+            elif body.get("user") == "broken":
+                self.answer(500, {"error": "Internal server error"})
             else:
                 self.answer(200, {"user": "zoe", "display": "Ana"})
         elif self.path == "/api/sign-in/ana":
@@ -78,7 +88,8 @@ class Server(BaseHTTPRequestHandler):
         if self.path == "/api/accounts/ana":
             self.answer(200, {"user": "ana", "display": "Ana"})
         elif self.path == "/auth/status":
-            self.answer(200, {"member": {"user": "zoe"}})
+            Server.owner_reads.append(self.headers.get("Authorization"))
+            self.answer(200, {"member": {"user": Server.owner}})
         elif self.path == "/api/capabilities" and not Server.old_server:
             self.answer(200, {"version": 1, "features": ["share_cards", "wins", 3], "public_url": "https://anki.example.test"})
         else:
@@ -110,6 +121,8 @@ class AccountTests(unittest.TestCase):
 
     def setUp(self):
         Server.received.clear()
+        Server.owner_reads.clear()
+        Server.owner = "zoe"
 
     def test_rename_and_recover_with_the_same_token(self):
         api = self.client.Client(self.base, "ana", "device-token")
@@ -123,6 +136,31 @@ class AccountTests(unittest.TestCase):
             api.set_username("taken", "long password")
         with self.assertRaises(ValueError):
             api.confirm_username("provider")
+
+    def test_ambiguous_rename_recovers_owner_without_replaying_the_write(self):
+        api = self.client.Client(self.base, "ana", "device-token")
+        for value in ("stale", "drop", "malformed", "broken"):
+            with self.subTest(value=value):
+                Server.received.clear()
+                Server.owner_reads.clear()
+                self.assertEqual(api.set_username(value, "long password"), "zoe")
+                self.assertEqual(Server.received, [("/api/username/ana", {"user": value, "password": "long password"})])
+                self.assertEqual(Server.owner_reads, ["Bearer device-token"])
+                self.assertEqual((api.user, api.token), ("ana", "device-token"))
+
+    def test_failed_rename_does_not_invent_an_owner_or_hide_a_refusal(self):
+        api = self.client.Client(self.base, "ana", "device-token")
+        for owner in ("ana", "", "invalid/name"):
+            with self.subTest(owner=owner):
+                Server.owner = owner
+                with self.assertRaisesRegex(self.client.ServerError, "Sign in first."):
+                    api.set_username("stale", "long password")
+        self.assertEqual(Server.owner_reads, ["Bearer device-token"] * 3)
+        Server.owner_reads.clear()
+        Server.owner = "zoe"
+        with self.assertRaisesRegex(self.client.ServerError, "taken"):
+            api.set_username("taken", "long password")
+        self.assertEqual(Server.owner_reads, [])
 
     def test_display_name_uses_the_signed_in_account_and_keeps_its_identity(self):
         api = self.client.Client(self.base, "ana", "device-token", "es")
