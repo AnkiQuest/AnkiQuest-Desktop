@@ -1,11 +1,12 @@
 """Only a reason and a reference to one visible item go to the server."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 
 # Keep both UI and transport off until the disclosure and operator review.
 _ENABLED = False
 _RECEIPT_LENGTH = 64
+_LAST_MS = 253402300799999  # End of year 9999 in UTC.
 
 
 def available(api):
@@ -55,6 +56,33 @@ def notification(api, entry):
 def _valid(receipt):
     return (isinstance(receipt, str) and len(receipt) == _RECEIPT_LENGTH
             and all(c in "0123456789abcdef" for c in receipt))
+
+
+@dataclass(frozen=True)
+class _Report:
+    receipt: str = field(repr=False)
+    submitted: int
+
+
+def history(api):
+    """Only take the receipt and submission time. Reject malformed or duplicate choices."""
+    if not available(api):
+        raise ValueError
+    answer = api._request("/api/reports/" + api.user)
+    rows = answer.get("reports") if isinstance(answer, dict) else None
+    if not isinstance(rows, list):
+        raise ValueError
+
+    result, seen = [], set()
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError
+        receipt, submitted = row.get("receipt"), row.get("submitted")
+        if not _valid(receipt) or receipt in seen or type(submitted) is not int or not 0 < submitted <= _LAST_MS:
+            raise ValueError
+        result.append(_Report(receipt, submitted))
+        seen.add(receipt)
+    return result
 
 
 def send(api, source, reason):

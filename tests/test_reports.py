@@ -26,6 +26,8 @@ class Reports(unittest.TestCase):
         with patch.object(package, "home", home, create=True):
             self.assertFalse(reports.available(self.api))
             with self.assertRaises(ValueError):
+                reports.history(self.api)
+            with self.assertRaises(ValueError):
                 reports.send(self.api, self.source, self.reason)
             with self.assertRaises(ValueError):
                 reports.withdraw(self.api, RECEIPT)
@@ -36,6 +38,30 @@ class Reports(unittest.TestCase):
                 home.known_features = lambda api: {"messages"}
                 self.assertFalse(reports.available(self.api))
         self.assertEqual(self.api.sent, [])
+
+    def test_history_keeps_only_submitted_times_and_private_receipts(self):
+        item = {"receipt": RECEIPT, "submitted": 1780000000000, "source": "private"}
+        self.api.answers[PATH] = {"reports": [item]}
+        with patch.object(reports, "available", return_value=True):
+            row, = reports.history(self.api)
+            self.assertEqual(self.api.sent, [(PATH, None, None)])
+            self.assertEqual(row.receipt, RECEIPT)
+            self.assertEqual(row.submitted, item["submitted"])
+            self.assertNotIn(RECEIPT, repr(row))
+            self.assertFalse(hasattr(row, "source"))
+            self.api.answers[PATH] = {"reports": []}
+            self.assertEqual(reports.history(self.api), [])
+
+    def test_untrusted_or_duplicate_choices_do_not_reach_withdrawal(self):
+        item = {"receipt": RECEIPT, "submitted": 1780000000000}
+        with patch.object(reports, "available", return_value=True):
+            for rows in (None, {}, [None], [item, item], [dict(item, receipt="../")],
+                         [dict(item, submitted=False)], [dict(item, submitted=-1)],
+                         [dict(item, submitted="1")], [dict(item, submitted=2**63)]):
+                self.api.answers[PATH] = {"reports": rows}
+                with self.assertRaises(ValueError):
+                    reports.history(self.api)
+        self.assertTrue(all(call == (PATH, None, None) for call in self.api.sent))
 
     def test_source_excludes_self_and_expired_invitations(self):
         self.assertIsNone(reports.profile(self.api, self.api.name))

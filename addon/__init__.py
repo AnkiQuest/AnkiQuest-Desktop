@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 from . import address, board, delivery, heatmap_ui, home, notify, ui, updates, web
 from . import companion_ui, greeting, inbox_ui, moments, moments_ui, moods, reveal_ui, share, sharing
-from . import password_prompt, password_ui, profile_choice, visibility
+from . import password_prompt, password_ui, profile_choice, reports_ui, visibility
 from .inbox import CHALLENGE_ROUTE
 from .language import plural, tr
 from .client import (
@@ -1418,6 +1418,8 @@ def settings_sections(dialog, groups):
             return
         state["polling"] = None
         poll(quiet=True)
+
+    reports_ui.settings(dialog, groups["account"], api, lambda: target.current(client()), mw.taskman.run_in_background)
 
     if api.configured and "username_change" in (home.known_features(api) or ()):
         def changed_username(name):

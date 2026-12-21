@@ -2691,6 +2691,9 @@ PORTUGUESE.update({
 # Reports
 SPANISH.update({
     "Report": "Denunciar",
+    "Your reports": "Tus denuncias",
+    "No reports to withdraw.": "No hay denuncias que retirar.",
+    "Withdraw this report?": "¿Retirar esta denuncia?",
     "Choose a reason": "Elige un motivo",
     "Spam": "Spam",
     "Harassment": "Acoso",
@@ -2704,6 +2707,9 @@ SPANISH.update({
 })
 GERMAN.update({
     "Report": "Melden",
+    "Your reports": "Deine Meldungen",
+    "No reports to withdraw.": "Es gibt keine Meldungen zum Zurückziehen.",
+    "Withdraw this report?": "Diese Meldung zurückziehen?",
     "Choose a reason": "Grund auswählen",
     "Spam": "Spam",
     "Harassment": "Belästigung",
@@ -2717,6 +2723,9 @@ GERMAN.update({
 })
 FRENCH.update({
     "Report": "Signaler",
+    "Your reports": "Tes signalements",
+    "No reports to withdraw.": "Aucun signalement à retirer.",
+    "Withdraw this report?": "Retirer ce signalement ?",
     "Choose a reason": "Choisis un motif",
     "Spam": "Spam",
     "Harassment": "Harcèlement",
@@ -2730,6 +2739,9 @@ FRENCH.update({
 })
 PORTUGUESE.update({
     "Report": "Denunciar",
+    "Your reports": "As tuas denúncias",
+    "No reports to withdraw.": "Não há denúncias para retirar.",
+    "Withdraw this report?": "Retirar esta denúncia?",
     "Choose a reason": "Escolhe um motivo",
     "Spam": "Spam",
     "Harassment": "Assédio",
