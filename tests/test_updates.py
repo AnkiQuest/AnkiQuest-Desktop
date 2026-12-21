@@ -234,6 +234,52 @@ class UpdateOwnership(unittest.TestCase):
             done(result)
             self.addon.offer_update.assert_not_called()
 
+    def test_manual_check_joins_the_pending_automatic_check(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.installed(folder)
+            self.addon.updates.SOURCE = self.addon.updates.UpdateSource.GITHUB
+            self.addon.updates.available.return_value = None
+            self.mw.taskman.run_in_background = Mock()
+            self.addon.maybe_check_updates()
+            self.addon.check_updates(quiet=False)
+            self.mw.taskman.run_in_background.assert_called_once()
+            work, done = self.mw.taskman.run_in_background.call_args.args
+            self.run_task(work, done)
+            self.assertIn("up to date", self.addon.tooltip.call_args.args[0])
+            self.addon.offer_update.assert_not_called()
+
+    def test_closing_profile_invalidates_check_before_profile_is_replaced(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.installed(folder)
+            self.addon.updates.SOURCE = self.addon.updates.UpdateSource.GITHUB
+            self.mw.taskman.run_in_background = Mock()
+            self.addon.maybe_check_updates()
+            old_work, old_done = self.mw.taskman.run_in_background.call_args.args
+            self.addon._close_profile_work()
+            self.addon.check_updates(quiet=False)
+            work, done = self.mw.taskman.run_in_background.call_args.args
+            self.run_task(old_work, old_done)
+            self.addon.offer_update.assert_not_called()
+            self.run_task(work, done)
+            self.addon.offer_update.assert_called_once()
+
+    def test_channel_change_supersedes_a_pending_check(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.installed(folder)
+            self.addon.updates.SOURCE = self.addon.updates.UpdateSource.GITHUB
+            self.mw.taskman.run_in_background = Mock()
+            self.addon.maybe_check_updates()
+            old_work, old_done = self.mw.taskman.run_in_background.call_args.args
+            self.settings["update_channel"] = "nightly"
+            self.addon.check_updates(quiet=False)
+            self.assertEqual(self.mw.taskman.run_in_background.call_count, 2)
+            work, done = self.mw.taskman.run_in_background.call_args.args
+            self.run_task(old_work, old_done)
+            self.addon.offer_update.assert_not_called()
+            self.run_task(work, done)
+            self.addon.updates.available.assert_called_with("nightly", ANKI_23_10)
+            self.addon.offer_update.assert_called_once()
+
 
 class RefusedUpdates(unittest.TestCase):
     """A build found incompatible is remembered: not downloaded and not offered again."""
