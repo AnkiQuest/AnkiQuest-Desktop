@@ -3,8 +3,8 @@
 The definitions are Pedrubik2000's desktop add-on anki-rwkv-forecast, kept in
 AnkiquestRwkvForecast on Android: every number means "if you stop reviewing now". The block
 appears only while the backend can forecast: its RwkvOfflineForecast call exists on the
-RWKV Anki forks, and answers `available` once a model is loaded. Without it — plain Anki,
-no model — nothing is shown, exactly as the phone app hides its panel.
+RWKV Anki forks, and answers `available` once a model is loaded. Without it - plain Anki,
+no model - nothing is shown, exactly as the phone app hides its panel.
 """
 
 import enum
@@ -135,7 +135,7 @@ def below_share(below, total):
 def forecast_lines(counts, tr):
     """The forecast's two lines, translated before their numbers fill them."""
     now = tr("due %d | near %d | safe %d") % (counts.due, counts.near, counts.safe)
-    later = tr("due %d · +%d in 1 h · +%d in 3 h · %d by tomorrow") % (
+    later = tr("due %d � +%d in 1 h � +%d in 3 h � %d by tomorrow") % (
         counts.due, counts.in_1h, counts.in_3h, counts.by_tomorrow
     )
     return now, later
@@ -196,6 +196,11 @@ def _recalls_from(response):
 def too_large(count):
     """Whether the deck browser skips the forecast on this many review cards."""
     return count > MAX_CARDS
+
+
+def supports_rwkv(col):
+    """The RWKV backend API exists even when the model is not loaded."""
+    return callable(getattr(getattr(col, "_backend", None), "rwkv_offline_forecast", None))
 
 
 def recalls(col):
@@ -267,7 +272,7 @@ def html_rows(cards, tr, plural, percent_format):
     axis = "".join(
         '<span style="left:%.1f%%%s">%s</span>'
         % (_at_bucket(value), ";transform:translateX(-100%)" if value == HIGHEST else "",
-           ("≤%d%%" % LOWEST) if value == LOWEST else "%d%%" % value)
+           ("=%d%%" % LOWEST) if value == LOWEST else "%d%%" % value)
         for value in range(LOWEST, HIGHEST + 1, AXIS_STEP)
     )
     caption = below_line(marks.below, marks.total, marks.targets, plural, percent_format)

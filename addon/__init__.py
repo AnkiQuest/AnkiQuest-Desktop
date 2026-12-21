@@ -47,7 +47,7 @@ from .client import (
     sign_up,
 )
 from .deck_completion import deck_snapshots, study_day
-from . import copies_ui, countdowns, countdowns_ui, deck_names, ease_resend, help_ui, mood_debug_ui, optimize_reminder_ui, preferences, preview, review_offsets, rwkv_stats, settings_sync
+from . import copies_ui, countdowns, countdowns_ui, deck_names, ease_resend, help_ui, mood_debug_ui, optimize_reminder_ui, preferences, preview, review_offsets, rwkv_stats, scheduler_info, settings_sync
 
 MARK_KEY = "ankiquestUploadedThrough"
 RECENT_KEY = "ankiquestRecentUploads"
@@ -920,8 +920,7 @@ def _rwkv_block(tr):
     from .language import percent, plural
 
     collection = mw.col
-    backend = getattr(collection, "_backend", None)
-    if getattr(backend, "rwkv_offline_forecast", None) is None:
+    if not rwkv_stats.supports_rwkv(collection):
         _RWKV_BLOCK = None
         return ""
     revision = collection.mod
@@ -1758,6 +1757,7 @@ add_action(tr("Study companion"), lambda: open_companion())
 copies_ui.setup(mw, lambda: client(), lambda: state["companion"], _tools)
 add_action(tr("Website"), open_website, WEBSITE_SHORTCUT)
 add_action(tr("Settings"), open_settings)
+add_action(tr("Preset schedulers"), lambda: scheduler_info.show(mw, tr))
 if updates.SOURCE is updates.UpdateSource.GITHUB:
     add_action(tr("Check for updates"), lambda: check_updates(quiet=False))
 help_ui.setup(mw, _tools)
