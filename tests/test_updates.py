@@ -1,5 +1,6 @@
 """Desktop add-on self-update decisions; run with python -m unittest discover -s tests."""
 
+import hashlib
 import json
 import tempfile
 from concurrent.futures import Future
@@ -52,12 +53,62 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual((best["release"], best["nightly"]), (10, 0))
         self.assertEqual(best["url"], "https://example.test/addon-10/" + LEGACY)
 
+    def test_stable_reads_only_the_newest_selected_packages_checksum(self):
+        older = release("addon-15", names=(CURRENT, "SHA256SUMS"))
+        newest = release("addon-16", names=(LEGACY, CURRENT, "SHA256SUMS"))
+        sums_url = "https://example.test/addon-16/SHA256SUMS"
+        get = answers({
+            updates.RELEASES_URL: json.dumps([older, newest]).encode(),
+            sums_url: ("%s  %s\n%s  %s\n" % ("a" * 64, LEGACY, "b" * 64, CURRENT)).encode(),
+        })
+        self.assertEqual("b" * 64, updates.latest_stable(ANKI_24_11, get)["sha256"])
+        self.assertEqual([updates.RELEASES_URL, sums_url], get.asked)
+        self.assertEqual("a" * 64, updates.latest_stable(ANKI_23_10, get)["sha256"])
+
+    def test_stable_can_verify_an_older_release_with_github_asset_digest(self):
+        older = release("addon-15", names=(CURRENT,))
+        older["assets"][0]["digest"] = "sha256:" + "a" * 64
+        candidate = updates.latest_stable(ANKI_24_11, lambda url, timeout=20: json.dumps([older]).encode())
+        self.assertEqual("a" * 64, candidate["sha256"])
+
+    def test_stable_refuses_ambiguous_or_missing_manifest_entries(self):
+        newest = release("addon-16", names=(CURRENT, "SHA256SUMS"))
+        listing = json.dumps([newest]).encode()
+        sums_url = "https://example.test/addon-16/SHA256SUMS"
+        line = "%s  %s\n" % ("a" * 64, CURRENT)
+        for data in (line + line, "%s  %s\n" % ("a" * 64, LEGACY), "invalid  " + CURRENT, ""):
+            with self.subTest(data=data), self.assertRaises(ValueError):
+                updates.latest_stable(ANKI_24_11, answers({updates.RELEASES_URL: listing, sums_url: data.encode()}))
+
+    def test_stable_refuses_disagreement_between_manifest_and_github(self):
+        newest = release("addon-16", names=(CURRENT, "SHA256SUMS"))
+        newest["assets"][0]["digest"] = "sha256:" + "a" * 64
+        get = answers({
+            updates.RELEASES_URL: json.dumps([newest]).encode(),
+            "https://example.test/addon-16/SHA256SUMS": ("%s  %s\n" % ("b" * 64, CURRENT)).encode(),
+        })
+        with self.assertRaises(ValueError):
+            updates.latest_stable(ANKI_24_11, get)
+
     def test_nightly_metadata_points_at_the_rolling_release(self):
         meta = json.dumps({"release": 10, "nightly": 3, "commit": "1a2b3c4d5e"}).encode()
         nightly = updates.latest_nightly(ANKI_23_10, lambda url, timeout=20: meta)
         self.assertEqual((nightly["release"], nightly["nightly"]), (10, 3))
         self.assertEqual(nightly["url"], NIGHTLY + LEGACY)
         self.assertIsNone(updates.latest_nightly(ANKI_23_10, lambda url, timeout=20: b'{"release": 0, "nightly": 1}'))
+
+    def test_nightly_binds_the_download_to_the_metadata_version(self):
+        package = b"PK\x03\x04nightly"
+        version = {"release": 15, "nightly": 2, "commit": "c", "sha256": hashlib.sha256(package).hexdigest()}
+        get = answers({NIGHTLY + "addon-nightly-24.11.json": json.dumps(version).encode()})
+        candidate = updates.latest_nightly(ANKI_24_11, get)
+        self.assertEqual(version["sha256"], candidate["sha256"])
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "update.ankiaddon"
+            # The rolling asset might have been replaced between checking and downloading.
+            with self.assertRaises(ValueError):
+                updates.download(candidate, target, lambda url, timeout=20: b"PK\x03\x04later")
+            self.assertFalse(target.exists())
 
     def test_stable_builds_for_anki_24_11_need_anki_24_11(self):
         # From the bridge release on, builds for Anki 24.11 are published only as CURRENT.
@@ -119,12 +170,16 @@ class UpdateTests(unittest.TestCase):
         self.assertIn("--output %s" % build.package, workflow)
         self.assertIn("--metadata %s" % build.metadata, workflow)
         self.assertIn('gh release create "$GITHUB_REF_NAME" %s ' % build.package, workflow)
+        self.assertIn('sha256sum -- %s ankiquest-ankiweb.ankiaddon > SHA256SUMS' % build.package, workflow)
+        self.assertIn('gh release create "$GITHUB_REF_NAME" %s ankiquest-ankiweb.ankiaddon SHA256SUMS' % build.package, workflow)
+        self.assertIn('jq --arg sha256 "$digest"', workflow)
+        self.assertIn('(cd legacy && sha256sum -- %s) >> SHA256SUMS' % updates.BUILDS[-1].package, workflow)
         legacy = updates.BUILDS[-1]
         nightly = workflow.split("      - name: Publish nightly\n", 1)[1].split("\n      - name:", 1)[0]
         self.assertIn("tag: addon-nightly", nightly)
         files = nightly.split("          files: |\n", 1)[1].splitlines()
         self.assertEqual(
-            {build.package, build.metadata, "ankiquest-ankiweb.ankiaddon",
+            {build.package, build.metadata, "ankiquest-ankiweb.ankiaddon", "SHA256SUMS",
              "legacy/" + legacy.package, "legacy/" + legacy.metadata},
             {line.strip() for line in files if line.startswith("            ")},
         )
@@ -156,9 +211,33 @@ class UpdateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             target = Path(folder) / "a.ankiaddon"
             with self.assertRaises(ValueError):
-                updates.download("u", target, lambda url, timeout=20: b"<html>")
-            updates.download("u", target, lambda url, timeout=20: b"PK\x03\x04data")
+                updates.download({"url": "u", "sha256": hashlib.sha256(b"<html>").hexdigest()}, target,
+                                 lambda url, timeout=20: b"<html>")
+            package = b"PK\x03\x04data"
+            updates.download({"url": "u", "sha256": hashlib.sha256(package).hexdigest()}, target,
+                             lambda url, timeout=20: package)
             self.assertEqual(target.read_bytes()[:2], b"PK")
+
+    def test_download_rejects_missing_or_malformed_digest_before_fetch(self):
+        package = b"PK\x03\x04data"
+        for digest in (None, "", "g" * 64, "a" * 63, 1):
+            with self.subTest(digest=digest), tempfile.TemporaryDirectory() as folder:
+                target = Path(folder) / "update.ankiaddon"
+                get = Mock(return_value=package)
+                with self.assertRaises(ValueError):
+                    updates.download({"url": "u", "sha256": digest}, target, get)
+                get.assert_not_called()
+                self.assertFalse(target.exists())
+
+    def test_download_does_not_replace_a_file_on_checksum_mismatch(self):
+        package = b"PK\x03\x04data"
+        candidate = {"url": "u", "sha256": hashlib.sha256(package).hexdigest()}
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "update.ankiaddon"
+            target.write_bytes(b"old")
+            with self.assertRaises(ValueError):
+                updates.download(candidate, target, lambda url, timeout=20: b"PK\x03\x04tampered")
+            self.assertEqual(b"old", target.read_bytes())
 
 
 class UpdateSourceTests(unittest.TestCase):
@@ -233,6 +312,17 @@ class UpdateOwnership(unittest.TestCase):
             self.mw.pm.profile = {}
             done(result)
             self.addon.offer_update.assert_not_called()
+
+    def test_accepted_update_rejects_tampered_package_before_install(self):
+        candidate = {"url": "u", "release": 12, "nightly": 0, "commit": "",
+                     "sha256": hashlib.sha256(b"PK\x03\x04expected").hexdigest()}
+        fetch = Mock(return_value=b"PK\x03\x04tampered")
+        self.addon.updates.download = Mock(side_effect=lambda candidate, target: updates.download(candidate, target, fetch))
+        self.addon.install_update = Mock()
+        self.addon._download_update(candidate, ANKI_23_10, self.mw.pm.profile)
+        self.addon.install_update.assert_not_called()
+        self.addon.tooltip.assert_called_once()
+        self.assertIn("checksum", self.addon.tooltip.call_args.args[0])
 
 
 class RefusedUpdates(unittest.TestCase):
