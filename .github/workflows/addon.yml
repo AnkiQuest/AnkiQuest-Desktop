@@ -43,6 +43,11 @@ jobs:
           # --ankiweb turns self-updates off (--updates none), since AnkiWeb updates add-ons itself.
           cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- --ankiweb --output ankiquest-ankiweb.ankiaddon \
             --ref "$GITHUB_REF"
+          # Hash the exact published bytes. Nightly metadata binds the rolling asset to its version.
+          sha256sum -- ankiquest-24.11.ankiaddon ankiquest-ankiweb.ankiaddon > SHA256SUMS
+          read -r digest _ < SHA256SUMS
+          jq --arg sha256 "$digest" '.sha256 = $sha256' addon-nightly-24.11.json > addon-nightly-24.11.json.tmp
+          mv addon-nightly-24.11.json.tmp addon-nightly-24.11.json
 
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/addon-')
@@ -52,7 +57,7 @@ jobs:
           INSTALL: "Needs Anki 24.11 or newer. Double-click ankiquest-24.11.ankiaddon or choose Tools → Add-ons → Install from file, then restart Anki. Sign in or create an account when AnkiQuest asks, or later from Tools → AnkiQuest: sign in or create account. Passwords are sent only over HTTPS unless the server is on your local network. Switch account, Sign out and Manual connection (server, player and token) are in Tools → AnkiQuest settings. ankiquest-ankiweb.ankiaddon is the upload for the AnkiWeb listing; do not install it next to ankiquest-24.11.ankiaddon."
         run: |
           { cat addon/release-notes.md; printf '\n%s\n' "$INSTALL"; } > release-notes.md
-          gh release create "$GITHUB_REF_NAME" ankiquest-24.11.ankiaddon ankiquest-ankiweb.ankiaddon \
+          gh release create "$GITHUB_REF_NAME" ankiquest-24.11.ankiaddon ankiquest-ankiweb.ankiaddon SHA256SUMS \
             --title "Desktop add-on ${GITHUB_REF_NAME#addon-}" \
             --notes-file release-notes.md
 
@@ -71,7 +76,9 @@ jobs:
           test -n "$bridge"
           mkdir legacy
           gh release download "addon-$bridge" --pattern ankiquest.ankiaddon --dir legacy
-          jq -n --argjson release "$bridge" '{release: $release, nightly: 0, commit: ""}' > legacy/addon-nightly.json
+          (cd legacy && sha256sum -- ankiquest.ankiaddon) >> SHA256SUMS
+          digest=$(tail -n 1 SHA256SUMS | cut -d ' ' -f1)
+          jq -n --argjson release "$bridge" --arg sha256 "$digest" '{release: $release, nightly: 0, commit: "", sha256: $sha256}' > legacy/addon-nightly.json
 
       # Update both sets of downloads together, keeping the release URL in place.
       - name: Publish nightly
@@ -84,6 +91,7 @@ jobs:
           files: |
             ankiquest-24.11.ankiaddon
             ankiquest-ankiweb.ankiaddon
+            SHA256SUMS
             addon-nightly-24.11.json
             legacy/ankiquest.ankiaddon
             legacy/addon-nightly.json
