@@ -7,7 +7,7 @@ from pathlib import Path
 import time
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from aqt.qt import QLabel, QPushButton, Qt
 from addon_loader import load_in_package
@@ -85,6 +85,25 @@ class Social(unittest.TestCase):
         self.finish(error=client.ServerError(HTTPStatus.FORBIDDEN, "This profile cannot change now."))
         self.assertTrue(self.window._public.isChecked())
         self.assertIn("This profile cannot change now.", self.window._status.text())
+
+    def test_report_follows_the_selected_person_and_group(self):
+        self.assertIsNone(self.window._profile_report, "the release gate is off")
+        self.assertIsNone(self.window._group_report, "the release gate is off")
+        with patch.object(ui.reports, "available", return_value=True):
+            self.window._close()
+            self.tasks.clear()
+            self.window = window = ui._Window(self.addon, self.changed)
+            self.loaded()
+            tree = window._people_tree
+            self.assertTrue(window._profile_report.isHidden())
+            tree.setCurrentItem(tree.topLevelItem(0).child(0))
+            self.assertFalse(window._profile_report.isHidden())
+            self.assertEqual(ui.reports.profile(self.api, "friend"), window._profile_source())
+
+            # Only someone else's group can be reported.
+            for group, hidden in ((2, False), (1, True)):
+                window._groups.setCurrentIndex(window._groups.findData(group))
+                self.assertEqual(hidden, window._group_report.isHidden())
 
     def test_group_owner_controls_do_not_offer_removing_yourself(self):
         self.loaded()
