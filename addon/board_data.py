@@ -68,10 +68,14 @@ def _remember(profile, api, query):
 
 
 def _fetch(api, query):
+    from . import home
+
     social = api._request("/api/social/" + api.user)
     scopes = [("friends", "Friends")]
     scopes += [("group:%d" % group["id"], group["name"]) for group in social.get("groups", [])]
     scopes.append(("global", "Global"))
+    if "known_leaderboard" in (home.known_features(api) or ()):
+        scopes.append(("known", "Everyone you know"))
     if query.scope not in dict(scopes):
         query = replace(query, scope="friends")
     rows = api.leaderboard(**query._params())
@@ -135,4 +139,4 @@ def _hide(api, choice, user):
 
 
 def _can_hide(board, row, me):
-    return board.query.scope == "global" and row.get("user") != me and "periods" not in row
+    return board.query.scope in ("global", "known") and row.get("user") != me and "periods" not in row
