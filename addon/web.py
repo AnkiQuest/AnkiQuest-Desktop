@@ -3,6 +3,7 @@
 import html
 import json
 import urllib.parse
+from dataclasses import dataclass
 from http.cookies import SimpleCookie
 
 COOKIE = "ankiquest_session"
@@ -11,22 +12,38 @@ ROUTES = (
     "today", "history", "settings", "friends", "privacy",
 )
 
-state = {"window": None, "account": None, "profile": None, "pending": None}
+
+class _Closed:
+    """No window, and no sign-in under way."""
+
+
+@dataclass(frozen=True, eq=False)
+class _SigningIn:
+    """The newest open request. Its identity tells it from the ones it superseded."""
+    profile: dict
+
+
+@dataclass(frozen=True, eq=False)
+class _Open:
+    """A window, shown or hidden, and whose it is."""
+    window: object
+    account: tuple
+    profile: dict
+
+
+_state = _Closed()
 
 
 def clear_account():
-    state["pending"] = None
-    _discard_window()
-
-
-def _discard_window():
-    window = state["window"]
-    state.update(window=None, account=None, profile=None)
-    if window is None:
+    """Forgets any sign-in under way and disposes of the window."""
+    global _state
+    previous, _state = _state, _Closed()
+    if not isinstance(previous, _Open):
         return
 
     # An ordinary close only hides the dialog. Stop and dispose of the view
     # (which owns the page) before deleting the dialog and its browser profile.
+    window = previous.window
     window.view.loadFinished.disconnect()
     window.view.stop()
     window.close()
@@ -148,26 +165,24 @@ def _build(parent, base, user, token, cookie, open_link, language="en"):
 
 def open_page(mw, api, path, open_link, say):
     """Shows `path` in the ankiquest window, signing in first when the account changed."""
+    global _state
     language = getattr(api, "language", "en")
     account = (api.base, api.name, api.token, language)
     profile = mw.pm.profile
     if profile is None:
         return
 
-    # A new open supersedes every older sign-in, even when reusing the window.
-    state["pending"] = None
-    window = state["window"]
-    if window is not None and state["account"] == account and state["profile"] is profile:
-        _show(window, api.base, path)
+    if isinstance(_state, _Open) and _state.account == account and _state.profile is profile:
+        _show(_state.window, api.base, path)
         return
 
-    # Do not keep another account's page alive while its replacement signs in.
-    _discard_window()
-    request = object()
-    state["pending"] = request
+    # Supersede an older sign-in, and do not keep another account's page alive
+    # while its replacement signs in.
+    clear_account()
+    request = _state = _SigningIn(profile)
 
     def current():
-        return state["pending"] is request and mw.pm.profile is profile
+        return _state is request and mw.pm.profile is profile
 
     def work():
         if not current():
@@ -175,18 +190,19 @@ def open_page(mw, api, path, open_link, say):
         return session_cookie(api.base, api.token) if api.token else None
 
     def done(future):
+        global _state
         if not current():
             return
-        state["pending"] = None
+        _state = _Closed()
         try:
             cookie = future.result()
         except Exception as error:
             from .language import tr
             say(tr("AnkiQuest: could not sign in to the website (%s)", language) % html.escape(str(error)))
             return
-        state["window"] = _build(mw, api.base, api.name, api.token, cookie, open_link, language)
-        state.update(account=account, profile=profile)
-        _show(state["window"], api.base, path)
+        window = _build(mw, api.base, api.name, api.token, cookie, open_link, language)
+        _state = _Open(window, account, profile)
+        _show(window, api.base, path)
 
     mw.taskman.run_in_background(work, done)
 

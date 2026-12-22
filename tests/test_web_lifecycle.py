@@ -74,9 +74,19 @@ class WebLifecycle(unittest.TestCase):
         self.assertEqual(self.build.call_args.args[2:4], ("second", "second-token"))
         self.assertEqual(self.show.call_args.args[-1], "/settings")
 
+    def test_a_failed_sign_in_says_so_and_can_be_retried(self):
+        _work, done = self.open()
+        failed = Future()
+        failed.set_exception(OSError("offline"))
+        done(failed)
+        self.say.assert_called_once()
+        self.assertIsInstance(web._state, web._Closed)
+        self.finish(self.open())
+        self.build.assert_called_once()
+
     def test_current_profile_can_reuse_its_window(self):
         self.finish(self.open())
-        window = web.state["window"]
+        window = web._state.window
         window.close()
         web.open_page(self.mw, self.api, "/friends", Mock(), self.say)
         window.deleteLater.assert_not_called()
@@ -98,29 +108,27 @@ class WebLifecycle(unittest.TestCase):
 
     def test_clear_account_disposes_the_old_window(self):
         self.finish(self.open())
-        window = web.state["window"]
+        window = web._state.window
         web.clear_account()
-        self.assertIsNone(web.state["window"])
-        self.assertIsNone(web.state["account"])
-        self.assertIsNone(web.state["profile"])
+        self.assertIsInstance(web._state, web._Closed)
         self.assert_disposed(window)
 
     def test_account_change_disposes_the_old_window_before_exchange(self):
         self.finish(self.open())
-        window = web.state["window"]
+        window = web._state.window
         other = SimpleNamespace(base="https://quest.test", name="second", token="second-token")
         task = self.open(other)
-        self.assertIsNone(web.state["window"])
+        self.assertIsInstance(web._state, web._SigningIn)
         self.assert_disposed(window)
         self.finish(task)
-        self.assertIsNot(web.state["window"], window)
+        self.assertIsNot(web._state.window, window)
 
     def test_cached_window_stays_with_its_profile(self):
         self.finish(self.open())
-        window = web.state["window"]
+        window = web._state.window
         self.mw.pm.profile = {}
         task = self.open(path="/friends")
-        self.assertIsNone(web.state["window"])
+        self.assertIsInstance(web._state, web._SigningIn)
         self.assert_disposed(window)
         self.finish(task)
         self.assertEqual(self.build.call_count, 2)
