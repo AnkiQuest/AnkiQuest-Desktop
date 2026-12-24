@@ -5,7 +5,7 @@ from enum import Enum, auto
 
 from aqt.qt import QColor, QComboBox, QDialog, QGridLayout, QHBoxLayout, QIcon, QLabel, QPainter, QPixmap, QPushButton, QTabWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, Qt
 
-from . import board, board_data, inbox, progress_ui, share_ui
+from . import board, board_data, inbox, progress_ui, reports, reports_ui, share_ui
 from .language import tr
 
 
@@ -85,6 +85,11 @@ class _Window:
         self._hide.setEnabled(False)
         self._hide.clicked.connect(self._change_hidden)
         actions.addWidget(self._hide)
+        self._report = reports_ui.button(self._dialog, self._api, self._owns,
+                                         self._addon.mw.taskman.run_in_background, self._report_source)
+        if self._report is not None:
+            self._report.hide()
+            actions.addWidget(self._report)
         actions.addStretch(1)
         done = QPushButton(tr("Done"))
         done.clicked.connect(self._dialog.accept)
@@ -253,7 +258,18 @@ class _Window:
             lambda: board_data._records(self._api, query) if key == "records" else board_data._hidden(self._api), done,
         )
 
+    def _report_source(self):
+        item = self._tables["board"].currentItem()
+        if self._tabs.currentIndex() != 0 or item is None:
+            return None
+        row = item.data(1, Qt.ItemDataRole.UserRole)
+        if not row or "periods" in row:
+            return None
+        return reports.profile(self._api, row.get("user"))
+
     def _selection(self):
+        if self._report is not None:
+            self._report.setVisible(self._report_source() is not None)
         hidden = self._tabs.currentIndex() == 2
         table = self._tables["hidden" if hidden else "board"]
         item = table.currentItem()

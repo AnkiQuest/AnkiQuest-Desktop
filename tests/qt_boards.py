@@ -4,7 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from addon_loader import load_in_package
 from qt_support import app, finish, main_window, queue
@@ -114,6 +114,22 @@ class Boards(unittest.TestCase):
         self.finish()
         self.assertIn(("/api/leaderboard?period=month&scope=group%3A3", None), self.calls)
         self.assertFalse(self.window._hide.isEnabled())
+
+    def test_report_follows_the_selected_board_row(self):
+        self.assertIsNone(self.window._report, "the release gate is off")
+        with patch.object(ui.reports, "available", return_value=True):
+            window = ui._Window(self.addon, self.pictures, self.choose)
+            self.addCleanup(window._close)
+            # This window's reads are queued after the first one's.
+            self.finish(len(self.tasks) - 1)
+            table = window._tables["board"]
+            for index, reported in ((0, None), (1, "ana")):
+                table.setCurrentItem(table.topLevelItem(index))
+                self.assertEqual(window._report.isHidden(), reported is None)
+                self.assertEqual(window._report_source(), ui.reports.profile(self.api, reported))
+            window._tabs.setCurrentIndex(2)
+            self.assertTrue(window._report.isHidden())
+            self.assertIsNone(window._report_source())
 
     def test_hide_is_single_flight_private_and_reversible(self):
         self.finish()
