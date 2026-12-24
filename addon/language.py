@@ -1841,6 +1841,7 @@ PORTUGUESE.update({
 # Scoped boards and private hiding.
 SPANISH.update({
     "Global": "Global", "Leaderboard scope": "Grupo de la clasificación",
+    "Everyone you know": "Todos tus contactos",
     "you, not shown to others": "tú, no visible para los demás",
     "Place": "Puesto", "Level": "Nivel", "Streak": "Racha",
     "Hidden players": "Jugadores ocultos", "Hide for me": "Ocultar para mí", "Show again": "Volver a mostrar",
@@ -1852,6 +1853,7 @@ SPANISH.update({
 })
 GERMAN.update({
     "Global": "Global", "Leaderboard scope": "Gruppe der Rangliste",
+    "Everyone you know": "Alle, die du kennst",
     "you, not shown to others": "du, für andere unsichtbar",
     "Place": "Platz", "Level": "Stufe", "Streak": "Serie",
     "Hidden players": "Ausgeblendete Spieler", "Hide for me": "Für mich ausblenden", "Show again": "Wieder anzeigen",
@@ -1863,6 +1865,7 @@ GERMAN.update({
 })
 FRENCH.update({
     "Global": "Mondial", "Leaderboard scope": "Groupe du classement",
+    "Everyone you know": "Toutes tes connaissances",
     "you, not shown to others": "toi, invisible pour les autres",
     "Place": "Place", "Level": "Niveau", "Streak": "Série",
     "Hidden players": "Joueurs masqués", "Hide for me": "Masquer pour moi", "Show again": "Afficher à nouveau",
@@ -1874,6 +1877,7 @@ FRENCH.update({
 })
 PORTUGUESE.update({
     "Global": "Global", "Leaderboard scope": "Grupo da classificação",
+    "Everyone you know": "Todas as pessoas que conheces",
     "you, not shown to others": "tu, invisível para os outros",
     "Place": "Posição", "Level": "Nível", "Streak": "Sequência",
     "Hidden players": "Jogadores ocultos", "Hide for me": "Ocultar para mim", "Show again": "Mostrar novamente",
@@ -2712,4 +2716,70 @@ PORTUGUESE.update({
     "Donate review data to Jonathan Schoreels’ RWKV donation campaign": "Doar dados de revisões à campanha de doações RWKV de Jonathan Schoreels",
     "Donate this collection's review history from all synced devices to AnkiQuest and Jonathan Schoreels’ RWKV donation campaign": "Doar o histórico de revisões desta coleção a partir de todos os dispositivos sincronizados ao AnkiQuest e à campanha de doações RWKV de Jonathan Schoreels",
     "This version of Anki can't make the donation export": "Esta versão do Anki não consegue criar a exportação da doação",
+})
+
+# Reports
+SPANISH.update({
+    "Report": "Denunciar",
+    "Your reports": "Tus denuncias",
+    "No reports to withdraw.": "No hay denuncias que retirar.",
+    "Withdraw this report?": "¿Retirar esta denuncia?",
+    "Choose a reason": "Elige un motivo",
+    "Spam": "Spam",
+    "Harassment": "Acoso",
+    "Other": "Otro",
+    "Send report": "Enviar denuncia",
+    "Report sent": "Denuncia enviada",
+    "Withdraw report": "Retirar denuncia",
+    "Report withdrawn": "Denuncia retirada",
+    "The server stores your username. Operators see the selected item, its author and your reason. Reporting does not mute anyone. Reports are deleted 30 days after resolution or 90 days after submission, whichever comes first.": "El servidor guarda tu nombre de usuario. Los operadores ven el contenido seleccionado, su autor y el motivo. Denunciar no silencia a nadie. Las denuncias se eliminan 30 días después de su resolución o 90 días después del envío, lo que ocurra primero.",
+    "Could not complete the report action. Try again.": "No se pudo completar la acción de la denuncia. Inténtalo de nuevo.",
+})
+GERMAN.update({
+    "Report": "Melden",
+    "Your reports": "Deine Meldungen",
+    "No reports to withdraw.": "Es gibt keine Meldungen zum Zurückziehen.",
+    "Withdraw this report?": "Diese Meldung zurückziehen?",
+    "Choose a reason": "Grund auswählen",
+    "Spam": "Spam",
+    "Harassment": "Belästigung",
+    "Other": "Sonstiges",
+    "Send report": "Meldung senden",
+    "Report sent": "Meldung gesendet",
+    "Withdraw report": "Meldung zurückziehen",
+    "Report withdrawn": "Meldung zurückgezogen",
+    "The server stores your username. Operators see the selected item, its author and your reason. Reporting does not mute anyone. Reports are deleted 30 days after resolution or 90 days after submission, whichever comes first.": "Der Server speichert deinen Benutzernamen. Die Betreiber sehen den ausgewählten Inhalt, dessen Verfasser und deinen Grund. Eine Meldung schaltet niemanden stumm. Sie wird 30 Tage nach Abschluss oder 90 Tage nach Eingang gelöscht, je nachdem, was zuerst eintritt.",
+    "Could not complete the report action. Try again.": "Die Aktion für diese Meldung ist fehlgeschlagen. Versuche es erneut.",
+})
+FRENCH.update({
+    "Report": "Signaler",
+    "Your reports": "Tes signalements",
+    "No reports to withdraw.": "Aucun signalement à retirer.",
+    "Withdraw this report?": "Retirer ce signalement ?",
+    "Choose a reason": "Choisis un motif",
+    "Spam": "Spam",
+    "Harassment": "Harcèlement",
+    "Other": "Autre",
+    "Send report": "Envoyer le signalement",
+    "Report sent": "Signalement envoyé",
+    "Withdraw report": "Retirer le signalement",
+    "Report withdrawn": "Signalement retiré",
+    "The server stores your username. Operators see the selected item, its author and your reason. Reporting does not mute anyone. Reports are deleted 30 days after resolution or 90 days after submission, whichever comes first.": "Le serveur enregistre ton nom d’utilisateur. Les opérateurs voient le contenu sélectionné, son auteur et ton motif. Un signalement ne met personne en sourdine. Il est supprimé 30 jours après sa résolution ou 90 jours après son envoi, selon la première de ces échéances.",
+    "Could not complete the report action. Try again.": "Impossible de terminer cette action sur le signalement. Réessaie.",
+})
+PORTUGUESE.update({
+    "Report": "Denunciar",
+    "Your reports": "As tuas denúncias",
+    "No reports to withdraw.": "Não há denúncias para retirar.",
+    "Withdraw this report?": "Retirar esta denúncia?",
+    "Choose a reason": "Escolhe um motivo",
+    "Spam": "Spam",
+    "Harassment": "Assédio",
+    "Other": "Outro",
+    "Send report": "Enviar denúncia",
+    "Report sent": "Denúncia enviada",
+    "Withdraw report": "Retirar denúncia",
+    "Report withdrawn": "Denúncia retirada",
+    "The server stores your username. Operators see the selected item, its author and your reason. Reporting does not mute anyone. Reports are deleted 30 days after resolution or 90 days after submission, whichever comes first.": "O servidor guarda o teu nome de utilizador. Os operadores veem o conteúdo selecionado, o autor e o teu motivo. Denunciar não silencia ninguém. A denúncia é eliminada 30 dias após a resolução ou 90 dias após o envio, consoante o que ocorrer primeiro.",
+    "Could not complete the report action. Try again.": "Não foi possível concluir a ação da denúncia. Tenta novamente.",
 })

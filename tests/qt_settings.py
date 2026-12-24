@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 from aqt.qt import QCheckBox, QComboBox, QDialog, QGroupBox, QLabel, QLineEdit, QPushButton, QScrollArea, QTextDocument, QTimer
 
 from addon_loader import load_in_package
-from qt_support import app, finish, queue, run_now, stand_in
+from qt_support import app, complete, finish, queue, run_now, stand_in
 
 
 ui = load_in_package("settings_qt", "ui")
@@ -529,6 +529,69 @@ class Settings(unittest.TestCase):
         if errors:
             raise errors[0]
         self.assertEqual(([], [], [], None, None), values)
+
+
+class ReportHistory(unittest.TestCase):
+    def setUp(self):
+        from aqt.qt import QVBoxLayout
+
+        self.parent = QDialog()
+        self.addCleanup(self.parent.close)
+        self.layout = QVBoxLayout(self.parent)
+        self.ui = load_in_package("settings_qt", "reports_ui")
+        self.tasks, self.current = [], True
+        self.api = SimpleNamespace(user="member", configured=True, _request=Mock())
+        self.run = queue(self.tasks)
+
+    def history(self):
+        gate = patch.object(self.ui.reports, "available", return_value=True)
+        gate.start()
+        self.addCleanup(gate.stop)
+        self.ui.settings(self.parent, self.layout, self.api, lambda: self.current, self.run)
+        self.parent.show()
+        self.assertEqual([], self.tasks)
+        self.parent.findChild(QPushButton).click()
+        return self.parent.findChild(QDialog)
+
+    def test_no_button_without_the_gate(self):
+        self.ui.settings(self.parent, self.layout, self.api, lambda: True, self.run)
+        self.assertEqual([], self.parent.findChildren(QPushButton))
+
+    def test_load_retry_and_withdraw_only_the_selected_report(self):
+        dialog = self.history()
+        first, second = "a" * 64, "b" * 64
+        self.api._request.return_value = {"reports": [
+            {"receipt": first, "submitted": 1780000000000},
+            {"receipt": second, "submitted": 1779999999000},
+        ]}
+        finish(self.tasks, error=OSError(first))
+        self.assertNotIn(first, " ".join(label.text() for label in dialog.findChildren(QLabel)))
+        action = next(b for b in dialog.findChildren(QPushButton) if b.text() == "Refresh")
+        action.click()
+        finish(self.tasks)
+        self.api._request.assert_called_once_with("/api/reports/member")
+        choices = dialog.findChild(QComboBox)
+        self.assertEqual(choices.count(), 2)
+        self.assertNotIn(second, choices.itemText(1))
+        self.assertNotEqual(choices.itemText(0), choices.itemText(1))
+        self.assertFalse(action.isEnabled())
+        choices.setCurrentIndex(1)
+        self.assertEqual([], self.tasks)
+        self.assertIn("Withdraw this report?", [v.text() for v in dialog.findChildren(QLabel)])
+        action.click()
+        action.click()
+        self.assertEqual(1, len(self.tasks))
+        finish(self.tasks)
+        self.api._request.assert_called_with("/api/reports/member/" + second, method="DELETE")
+        self.assertTrue(action.isHidden())
+
+    def test_switching_accounts_drops_the_queued_request(self):
+        dialog = self.history()
+        self.current = False
+        complete(self.tasks.pop())
+        self.api._request.assert_not_called()
+        dialog._report._check_owner()
+        self.assertFalse(dialog.isVisible())
 
 
 class DisplayName(unittest.TestCase):

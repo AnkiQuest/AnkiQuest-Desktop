@@ -67,7 +67,7 @@ def avatar_colours(name):
     """The colour and ink of `name`'s avatar: the name's characters pick them, so a name
     always shows the same pair."""
     return AVATAR_COLOURS[sum(map(ord, name)) % len(AVATAR_COLOURS)]
-_FRIENDS, _GLOBAL = "friends", "global"
+_FRIENDS, _GLOBAL, _KNOWN = "friends", "global", "known"
 
 # The flame colours before today counts, as the phone's ankiquest_streak_flames_unlit.xml: at
 # least 3:1 on white, on black and on both card backgrounds.
@@ -559,7 +559,7 @@ def avatar(name):
 def _scope_picker(standing, translate):
     options = "".join('<option value="%s"%s>%s</option>' % (
         escape(key, True), " selected" if key == standing.get("scope", _FRIENDS) else "",
-        escape(translate(title) if key in (_FRIENDS, _GLOBAL) else title),
+        escape(translate(title) if key in (_FRIENDS, _GLOBAL, _KNOWN) else title),
     ) for key, title in standing.get("scopes", [(_FRIENDS, "Friends")]))
     return '<select aria-label="%s" onchange="pycmd(\'ankiquest:scope:\'+this.value)">%s</select>' % (
         escape(translate("Leaderboard scope"), True), options,
