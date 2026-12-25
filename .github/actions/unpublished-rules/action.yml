@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: Unpublished Desktop rules
+description: Verify Server PR artifacts for the two Desktop test jobs only. Never merge.
+inputs:
+  token:
+    description: Read-only job token.
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        SERVER: AnkiQuest/AnkiQuest-Server
+        SOURCE_SHA: 931ff988da3c52f4520575f0ef2258a78206f83b
+        RUN: "51580501879"
+        CLIENT: e4a228961bed65da5611d76e2a1301b8ceaf40f7
+      run: |
+        set -euo pipefail
+        test "$GITHUB_EVENT_NAME" = pull_request
+        test "$GITHUB_REPOSITORY" = AnkiQuest/AnkiQuest-Desktop
+        test "$GITHUB_HEAD_REF" = ci/dnm-desktop-rules-569
+        jq -e '.pull_request.draft and .pull_request.head.repo.full_name == "AnkiQuest/AnkiQuest-Desktop" and .pull_request.base.ref == "master"' "$GITHUB_EVENT_PATH" >/dev/null
+        test -z "${ANKIQUEST_RULES_TAG:-}${ANKIQUEST_RULES_DIR:-}"
+        git fetch -q --depth=1 origin refs/heads/feat/desktop-donation-controls
+        test "$(git rev-parse FETCH_HEAD)" = "$CLIENT"
+        git diff --quiet "$CLIENT" HEAD -- . ':!.github'
+        test "$(gh api "repos/$SERVER/pulls/270" --jq .head.sha)" = "$SOURCE_SHA"
+        rules="$RUNNER_TEMP/unpublished-rules"
+        mkdir "$rules"
+        run=$(gh api "repos/$SERVER/actions/runs/$RUN" --jq '[.head_sha, .path, .conclusion, .head_repository.full_name, .event, (.run_attempt | tostring)] | join(" ")')
+        test "$run" = "$SOURCE_SHA .github/workflows/rules.yml success $SERVER pull_request 2"
+        fetch() {
+          local meta zip="$RUNNER_TEMP/$2.zip"
+          meta=$(gh api "repos/$SERVER/actions/artifacts/$1" --jq '[.name, .workflow_run.id, .workflow_run.head_sha, .digest, (.expired | tostring)] | join(" ")')
+          test "$meta" = "$2 $RUN $SOURCE_SHA sha256:$3 false"
+          gh api "repos/$SERVER/actions/artifacts/$1/zip" > "$zip"
+          echo "$3  $zip" | sha256sum --check
+          unzip -q "$zip" -d "$RUNNER_TEMP/$2"
+        }
+        fetch 17766086079 ankiquest-rules-bindings fbf9c0a70b6f151ba62ec096b184d4af14c59eff91e5f4bf2ef564ed72b6e875
+        fetch 17765971754 ankiquest-rules-wasm 007c7cefe4978da888d970588b730a8c9bf108926484ed18ac5a9c6216521fe6
+        fetch 17765457511 ankiquest-rules-linux-x86_64 13f944b893fa45b1bb23c66a1fe6ba81ddbfb52bbad39e89704c0e7691c4a8e6
+        fetch 17765259045 ankiquest-rules-linux-aarch64 6c5ffab85f4ff2e18207ac5a596896fb06a429b1e55a34e0220472157ba6594b
+        fetch 17765608022 ankiquest-rules-windows-x86_64 f708765717bdd7d4549bf53e41529dfa728d828345db7528b8f0d5dd2e566e03
+        fetch 17768174108 ankiquest-rules-macos-arm64 0a7e39386799279ed4d735b56f097f34ce0797c48d082f4823cd3dba2c4ca1e1
+        fetch 17766440964 ankiquest-rules-macos-x86_64 ce6dd67a77cc1734224aad8c3242d042f742f2838ad016ab8737ffc1bcaf3882
+
+        cp "$RUNNER_TEMP/ankiquest-rules-wasm/ankiquest_rules.wasm" "$rules/"
+        cp "$RUNNER_TEMP/ankiquest-rules-bindings/python/ankiquest_rules.py" "$rules/"
+        stage() {
+          local src="$RUNNER_TEMP/ankiquest-rules-$1"
+          cmp "$rules/ankiquest_rules.py" "$src/ankiquest_rules.py"
+          cp "$src/$2" "$rules/$3"
+        }
+        stage linux-x86_64 libankiquest_rules.so libankiquest_rules-linux-x86_64.so
+        stage linux-aarch64 libankiquest_rules.so libankiquest_rules-linux-aarch64.so
+        stage windows-x86_64 ankiquest_rules.dll ankiquest_rules-windows-x86_64.dll
+        stage macos-arm64 libankiquest_rules.dylib libankiquest_rules-macos-arm64.dylib
+        stage macos-x86_64 libankiquest_rules.dylib libankiquest_rules-macos-x86_64.dylib
+        # Native and Wasm hashes from the producer logs. The pinned
+        # archive digest covers the Python file shared by all five platforms.
+        (cd "$rules" && sha256sum ankiquest_rules.py > SHA256SUMS)
+        echo "63da9c063ef3fc5b1431d70e224a4249081f2b0a72b2743ac359efc15029bff6  ankiquest_rules.wasm" >> "$rules/SHA256SUMS"
+        echo "5da404d831ddf241d8a397696e88a56c0e1395e9f406b5b6f91b02c48a0a6b0f  libankiquest_rules-linux-x86_64.so" >> "$rules/SHA256SUMS"
+        echo "05aff88b8940f53ab3f34de38cb7f1fd3bc7b33e9cb9691a8c0febb660d90611  libankiquest_rules-linux-aarch64.so" >> "$rules/SHA256SUMS"
+        echo "6d810f6230a36a70d57db9b70852b6b9510cbab6d2b373cd5336d65f50b7bb7b  ankiquest_rules-windows-x86_64.dll" >> "$rules/SHA256SUMS"
+        echo "75527dd2034022c95b653e1f48b4f3caa08018e1de24d898e85e14aa16049632  libankiquest_rules-macos-arm64.dylib" >> "$rules/SHA256SUMS"
+        echo "5432b56ef60d85f26f9bbb2148ce7f9fd1eda19e47028b1ec3d08843683591aa  libankiquest_rules-macos-x86_64.dylib" >> "$rules/SHA256SUMS"
+        (cd "$rules" && sha256sum --check --strict SHA256SUMS)
