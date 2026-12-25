@@ -72,7 +72,7 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: cargo install --locked --debug --git https://github.com/AnkiQuest/Infra --branch master --root . ankiquest-ci
       - name: Verify the unpublished rules for Desktop tests
-        uses: ./.github/actions/unpublished-rules
+        uses: $/.github/actions/unpublished-rules
         with:
           token: ${{ github.token }}
       - name: Stage the fixtures, companion pictures and rules for the add-on tests
@@ -144,7 +144,7 @@ jobs:
       - name: Fetch the companion pictures
         run: cargo run --locked --manifest-path tools/package-addon/Cargo.toml -- art
       - name: Verify the unpublished rules for Desktop tests
-        uses: ./.github/actions/unpublished-rules
+        uses: $/.github/actions/unpublished-rules
         with:
           token: ${{ github.token }}
       - name: Fetch the rules module
