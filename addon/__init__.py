@@ -47,7 +47,7 @@ from .client import (
     sign_up,
 )
 from .deck_completion import deck_snapshots, study_day
-from . import copies_ui, countdowns, countdowns_ui, deck_names, ease_resend, help_ui, mood_debug_ui, optimize_reminder_ui, preferences, preview, review_offsets, rwkv_stats, scheduler_info, settings_sync
+from . import copies_ui, countdowns, countdowns_ui, deck_names, donation, ease_resend, help_ui, mood_debug_ui, optimize_reminder_ui, preferences, preview, review_offsets, rwkv_stats, scheduler_info, settings_sync
 
 MARK_KEY = "ankiquestUploadedThrough"
 RECENT_KEY = "ankiquestRecentUploads"
@@ -1340,12 +1340,14 @@ def open_mood_debug():
 
 def open_settings():
     original = client()
+    target = UploadTarget(mw.col, mw.pm.profile, (original.base, original.user, original.token))
     values = ui.settings_dialog(
         mw, config(), test_connection, upload_everything, state["companion"], ask_account,
         extra=settings_sections, on_manage=_manage_account,
         on_decks=open_deck_notifications, on_privacy=_open_privacy, on_countdowns=open_countdowns,
         on_two_factor=_open_two_factor,
         on_debug=open_mood_debug,
+        donation_choices=donation.Choices(target.collection, original, lambda: target.current(client())),
     )
     if values is None:
         return
