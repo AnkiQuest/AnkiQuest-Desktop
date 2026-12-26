@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from aqt.qt import QLabel, QPushButton, Qt
+from aqt.qt import QLabel, QMessageBox, QPushButton, Qt, QTimer
 from addon_loader import load_in_package
 from qt_support import app, finish, main_window, queue
 
@@ -91,6 +91,48 @@ class Social(unittest.TestCase):
             self.finish()
             self.assertIn(("/api/social/hill", {"action": "unblock", "user": "ana"}), self.calls)
             self.assertEqual(4, tree.topLevelItemCount())
+
+    def test_block_controls_fit_and_the_real_question_defaults_to_cancel(self):
+        with patch.object(ui.home, "known_features", return_value={"block"}):
+            self.loaded()
+            tree = self.window._people_tree
+            tree.setCurrentItem(tree.topLevelItem(1).child(0))
+            app.processEvents()
+            buttons = self.window._person_buttons
+            self.assertEqual(["Accept request", "Decline request", "Block"], [b.text() for b in buttons])
+            for index, button in enumerate(buttons):
+                self.assertTrue(button.isVisible())
+                self.assertGreaterEqual(button.width(), button.minimumSizeHint().width())
+                self.assertTrue(button.parentWidget().rect().contains(button.geometry()))
+                for other in buttons[:index]:
+                    self.assertFalse(button.geometry().intersects(other.geometry()))
+
+            seen = []
+
+            def answer():
+                question = app.activeModalWidget()
+                if not isinstance(question, QMessageBox):
+                    if question is not None:
+                        question.close()
+                    return
+                cancel = question.button(QMessageBox.StandardButton.Cancel)
+                seen.append((question.text(), question.textFormat(), question.defaultButton() == cancel))
+                if len(seen) == 1:
+                    cancel.click()
+                else:
+                    block = next((b for b in question.buttons() if b.text() == "Block"), None)
+                    (block or cancel).click()
+
+            for allowed in (False, True):
+                QTimer.singleShot(0, answer)
+                self.assertEqual(allowed, self.window._confirm_block("ana"))
+            self.assertEqual(2, len(seen))
+            for text, form, safe_default in seen:
+                self.assertIn("Block ana?", text)
+                self.assertIn("friendship", text)
+                self.assertEqual(Qt.TextFormat.PlainText, form)
+                self.assertTrue(safe_default)
+            self.assertFalse(self.tasks)
 
     def test_group_block_rechecks_the_player_and_session_after_confirmation(self):
         with patch.object(ui.home, "known_features", return_value={"block"}):
