@@ -134,6 +134,31 @@ class Social(unittest.TestCase):
                 self.assertTrue(safe_default)
             self.assertFalse(self.tasks)
 
+    def test_translated_block_controls_fit_and_allow_keyboard_focus(self):
+        translate = ui.tr
+        with patch.object(ui.home, "known_features", return_value={"block"}):
+            self.loaded()
+            self.window._dialog.resize(640, 580)
+            tree = self.window._people_tree
+            tree.setCurrentItem(tree.topLevelItem(1).child(0))
+            buttons = self.window._person_buttons
+            labels = ["Accept request", "Decline request", "Block"]
+            for language in ("en", "es", "de", "fr", "pt"):
+                with self.subTest(language=language), patch("anki.lang.current_lang", language):
+                    self.window._person_selected()
+                    app.processEvents()
+                    self.assertEqual([translate(key, language) for key in labels], [b.text() for b in buttons])
+                    if language != "en":
+                        self.assertNotEqual("Block", buttons[-1].text())
+                    for index, button in enumerate(buttons):
+                        self.assertTrue(button.isVisible() and button.isEnabled())
+                        self.assertTrue(button.focusPolicy() & Qt.FocusPolicy.TabFocus)
+                        self.assertGreaterEqual(button.width(), button.minimumSizeHint().width())
+                        self.assertTrue(button.parentWidget().rect().contains(button.geometry()))
+                        for other in buttons[:index]:
+                            self.assertFalse(button.geometry().intersects(other.geometry()))
+            self.assertFalse(self.tasks)
+
     def test_group_block_rechecks_the_player_and_session_after_confirmation(self):
         with patch.object(ui.home, "known_features", return_value={"block"}):
             self.loaded()
