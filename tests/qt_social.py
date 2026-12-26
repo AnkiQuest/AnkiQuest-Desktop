@@ -62,6 +62,56 @@ class Social(unittest.TestCase):
         self.finish()
         self.finish()
 
+    def test_blocking_is_optional_confirmed_and_reversible(self):
+        self.loaded()
+        tree = self.window._people_tree
+        tree.setCurrentItem(tree.topLevelItem(1).child(0))
+        button = self.window._person_buttons[2]
+        self.assertTrue(button.isHidden())
+        with patch.object(ui.home, "known_features", return_value={"block"}):
+            self.window._person_selected()
+            self.assertFalse(button.isHidden())
+            self.assertEqual("Block", button.text())
+            with patch.object(self.window, "_confirm_block", return_value=False):
+                button.click()
+            self.assertFalse(self.tasks)
+            with patch.object(self.window, "_confirm_block", return_value=True):
+                button.click()
+                button.click()
+            self.assertEqual(1, len(self.tasks))
+            self.people["blocked"] = self.people.pop("incoming")
+            self.finish()
+            self.assertIn(("/api/social/hill", {"action": "block", "user": "ana"}), self.calls)
+            self.finish()
+            tree.setCurrentItem(tree.topLevelItem(4).child(0))
+            undo = self.window._person_buttons[0]
+            self.assertEqual("Unblock", undo.text())
+            undo.click()
+            self.people["blocked"] = []
+            self.finish()
+            self.assertIn(("/api/social/hill", {"action": "unblock", "user": "ana"}), self.calls)
+            self.assertEqual(4, tree.topLevelItemCount())
+
+    def test_group_block_rechecks_the_player_and_session_after_confirmation(self):
+        with patch.object(ui.home, "known_features", return_value={"block"}):
+            self.loaded()
+            window = self.window
+            window._groups.setCurrentIndex(window._groups.findData(1))
+            window._members.setCurrentItem(window._members.topLevelItem(1))
+            self.assertTrue(window._member_block.isHidden())
+            window._members.setCurrentItem(window._members.topLevelItem(0))
+            self.assertFalse(window._member_block.isHidden())
+            self.assertEqual("Block", window._member_block.text())
+
+            def switch(_user):
+                self.api = client.Client("https://quest.test", "other", "different")
+                return True
+
+            with patch.object(window, "_confirm_block", side_effect=switch):
+                window._member_block.click()
+            self.assertFalse(self.tasks)
+            self.assertFalse([body for _, body in self.calls if body])
+
     def test_incoming_request_accepts_once_and_redraws_from_the_answer(self):
         self.loaded()
         tree = self.window._people_tree

@@ -12,6 +12,8 @@ class _Social(Enum):
     UNFRIEND = "unfriend"
     MUTE = "mute"
     UNMUTE = "unmute"
+    BLOCK = "block"
+    UNBLOCK = "unblock"
     CREATE_GROUP = "create_group"
     RENAME_GROUP = "rename_group"
     NEW_INVITE = "new_invite"
@@ -62,6 +64,14 @@ def _people(api):
 
 def _change(api, action, **fields):
     return api._request("/api/social/" + api.user, dict(fields, action=action.value))
+
+
+def _block_action(people, me, user, features):
+    if not user or user == me or "block" not in (features or ()):
+        return None
+    if any(row["user"] == user for row in people.get("blocked", [])):
+        return _Social.UNBLOCK
+    return _Social.BLOCK
 
 
 def _invite_code(text, base):
