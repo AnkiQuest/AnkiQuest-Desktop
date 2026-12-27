@@ -79,6 +79,19 @@ class Boards(unittest.TestCase):
         self.assertIn("you, not shown to others", table.topLevelItem(2).text(1))
         self.assertFalse(self.window._hide.isEnabled())
 
+    def test_hidden_row_translation_can_place_the_note_before_the_name(self):
+        self.window._close()
+        self.tasks.clear()
+        self.api.name = self.api.user = "ana"
+        ui.board_data._remember(self.mw.pm.profile, self.api, ui.board_data._Query("week", "global"))
+        self.window = ui._Window(self.addon, self.pictures, self.choose)
+        labels = {"%s · you, not shown to others": "Only you see this · %s"}
+        with patch.object(ui, "tr", side_effect=lambda text: labels.get(text, text)):
+            self.finish()
+        table = self.window._tables["board"]
+        self.assertTrue(table.topLevelItem(2).text(1).startswith("Only you see this · Ana"))
+        self.assertNotIn("Only you see this", table.topLevelItem(0).text(1))
+
     def test_weekly_rows_show_xp_counting_for_next_week(self):
         self.window._close()
         self.tasks.clear()
