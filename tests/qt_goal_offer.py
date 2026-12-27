@@ -13,6 +13,35 @@ from qt_support import app, finish, main_window, queue
 home = load_in_package("goal_offer_qt", "home")
 
 
+class GoalUnits(unittest.TestCase):
+    def test_singular_and_plural_follow_the_number(self):
+        ui = load_in_package("goal_offer_qt", "goal_ui")
+        language = load_in_package("goal_offer_qt", "language")
+        for code, day, days, card, cards in (
+            ("en", "day", "days", "card", "cards"),
+            ("de", "Tag", "Tagen", "Karte", "Karten"),
+            ("es", "día", "días", "tarjeta", "tarjetas"),
+            ("fr", "jour", "jours", "carte", "cartes"),
+            ("pt", "dia", "dias", "carta", "cartas"),
+        ):
+            with self.subTest(code=code), patch.object(language, "_current", return_value=code):
+                fields = ui.Fields(ui.goals.Plan(ui.goals.BACKLOG, 1, None, True))
+                self.assertEqual("1 " + day, fields.days.text())
+                for box, one, many in ((fields.days, day, days), (fields.cards, card, cards)):
+                    box.setValue(2)
+                    self.assertEqual("2 " + many, box.text())
+                    box.stepDown()
+                    self.assertEqual("1 " + one, box.text())
+                    self.assertEqual(1, box.value())
+
+    def test_unit_can_precede_the_number(self):
+        ui = load_in_package("goal_offer_qt", "goal_ui")
+        with patch.object(ui, "tr", side_effect=lambda text: "cards %d" if text == "%d cards" else text):
+            fields = ui.Fields(ui.goals.Plan(ui.goals.CARDS, 2, None, True))
+            self.assertEqual("cards 2", fields.cards.text())
+            self.assertEqual((ui.goals.CARDS, 2), fields.chosen())
+
+
 class FirstGoalOffer(unittest.TestCase):
     def setUp(self):
         self.tasks, self.config = [], {}

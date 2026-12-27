@@ -159,7 +159,8 @@ class _Window:
             now_ms = int(time.time() * 1000)
             for place, entry, mine in board_data._rows(self._board, self._api.name):
                 title = board.row_title(entry, tr)
-                title += " · " + tr("you, not shown to others") if mine and entry.get("shown") is False else ""
+                if mine and entry.get("shown") is False:
+                    title = tr("%s · you, not shown to others") % title
                 # XP that counts toward another week, as the website shows beside a weekly row.
                 for kind, xp in board_data._counting(self._board, entry, now_ms):
                     title += " · " + board.counting(kind, xp, tr)

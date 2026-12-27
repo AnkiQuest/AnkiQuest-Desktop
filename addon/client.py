@@ -226,6 +226,13 @@ class Client:
             headers["Authorization"] = "Bearer " + self.token
         return request_json(self.base + path, body, headers, method=method)
 
+    def donation(self, collection_id):
+        """Read one collection. An unavailable route never means the player is undecided."""
+        try:
+            return self._request(f"/api/donations/{self.user}/{collection_id}")
+        except (ServerError, OSError, HTTPException, ValueError):
+            return None
+
     def server_info(self):
         """The features this server names at /api/capabilities and its `public_url`, the main
         address, when it names one (else None)."""

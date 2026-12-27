@@ -43,6 +43,18 @@ class SettingsMenu(unittest.TestCase):
             self.addon.settings_sections(Mock(), {"sharing": Mock(), "account": Mock()})
             return section.call_args.kwargs["on_saved"]
 
+    def test_donation_lookup_requires_support_on_the_saved_server(self):
+        for cached, offered in (
+            (None, False),
+            (("https://other.test", {"donations"}), False),
+            ((self.api.base, set()), False),
+            ((self.api.base, {"donations"}), True),
+        ):
+            with self.subTest(cached=cached), patch.dict(self.addon.home.local, capabilities=cached):
+                self.addon.open_settings()
+                run = self.addon.ui.settings_dialog.call_args.kwargs["donation_run"]
+                self.assertEqual(self.mw.taskman.run_in_background if offered else None, run)
+
     def test_display_name_needs_current_server(self):
         editor = self.addon.ui.display_name_section = Mock()
         for cached in (None, ("https://other.test", {"display_name"}), (self.api.base, set())):

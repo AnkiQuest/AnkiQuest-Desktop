@@ -55,7 +55,7 @@ class Settings(unittest.TestCase):
     def checkbox(self, dialog, text):
         return next(widget for widget in dialog.findChildren(QCheckBox) if widget.text() == text)
 
-    def open(self, action, on_account=None, on_companion=None, on_two_factor=None):
+    def open(self, action, on_account=None, on_companion=None, on_two_factor=None, **options):
         errors = []
 
         def interact():
@@ -71,6 +71,7 @@ class Settings(unittest.TestCase):
         values = ui.settings_dialog(
             None, self.config, Mock(), Mock(), on_account=on_account, on_two_factor=on_two_factor,
             extra=lambda dialog, groups: preferences.section(dialog, groups, self.mw, self.api, on_companion=on_companion),
+            **options,
         )
         if errors:
             raise errors[0]
@@ -90,6 +91,60 @@ class Settings(unittest.TestCase):
             dialog.reject()
 
         self.assertIsNone(self.open(inspect))
+        self.assertEqual([], self.posts)
+
+    def test_donation_controls_are_visible_but_cannot_enroll(self):
+        def inspect(dialog):
+            self.button(dialog, "Data").click()
+            for recipient in ("server", "campaign"):
+                box = dialog.findChild(QCheckBox, "ankiquest_donation_" + recipient)
+                self.assertIsNotNone(box)
+                self.assertTrue(box.isVisible())
+                self.assertFalse(box.isChecked())
+                self.assertFalse(box.isEnabled())
+                box.click()
+                self.assertFalse(box.isChecked())
+            dialog.reject()
+
+        self.assertIsNone(self.open(inspect))
+        self.assertEqual([], self.posts)
+
+    def test_read_only_lookup_in_the_data_section(self):
+        donation = load_in_package("settings_qt", "donation")
+        collection = Mock()
+        collection.get_config.return_value = "7e914fb3-d4da-4a56-a549-c61c502d707f"
+        self.api.donation = Mock(return_value={
+            "id": collection.get_config.return_value,
+            "consent": {"server": {"kind": "enrolled", "disclosure": 1}, "campaign": {"kind": "opted_out"}},
+        })
+        choices = donation.Choices(collection, self.api, lambda: True)
+        tasks = []
+
+        def inspect(dialog):
+            self.button(dialog, "Data").click()
+            check = dialog.findChild(QPushButton, "ankiquest_donation_check")
+            server = dialog.findChild(QCheckBox, "ankiquest_donation_server")
+            campaign = dialog.findChild(QCheckBox, "ankiquest_donation_campaign")
+            self.assertTrue(check.isVisible())
+            self.assertEqual([], tasks)
+            check.click()
+            self.assertFalse(check.isEnabled())
+            finish(tasks)
+            self.assertTrue(server.isChecked())
+            self.assertFalse(campaign.isChecked())
+            self.assertFalse(server.isEnabled())
+            self.assertFalse(campaign.isEnabled())
+            check.click()
+            self.assertFalse(server.isChecked())
+            finish(tasks, error=OSError("offline"))
+            self.assertFalse(server.isChecked())
+            self.assertTrue(check.isEnabled())
+            check.click()
+            dialog.reject()
+
+        self.assertIsNone(self.open(inspect, donation_choices=choices, donation_run=queue(tasks)))
+        finish(tasks)
+        self.assertFalse(choices.verified())
         self.assertEqual([], self.posts)
 
     def test_up_to_two_rest_days_are_saved(self):
