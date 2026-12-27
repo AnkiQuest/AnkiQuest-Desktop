@@ -231,9 +231,11 @@ class Client:
         address, when it names one (else None)."""
         answer = request_json(self.base + "/api/capabilities")
         features = answer.get("features") if isinstance(answer, dict) else None
+        if not isinstance(features, list):
+            features = []
         url = answer.get("public_url") if isinstance(answer, dict) else None
         return (
-            frozenset(name for name in features or () if isinstance(name, str)),
+            frozenset(name for name in features if isinstance(name, str)),
             url if isinstance(url, str) else None,
         )
 

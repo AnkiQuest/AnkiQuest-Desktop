@@ -52,7 +52,8 @@ class Contracts(unittest.TestCase):
             with self.assertRaises(client.ServerError) as raised:
                 moment_share._load(self.api, {"place": 2}, [])
         self.assertTrue(client.outdated(raised.exception))
-        self.assertEqual(client.OUTDATED, inbox.failure("Couldn't load it (%s).", raised.exception))
+        with patch.object(inbox, "tr", side_effect=lambda text: f"[{text}]"):
+            self.assertEqual(f"[{client.OUTDATED}]", inbox.failure("Couldn't load it (%s).", raised.exception))
 
     def test_capabilities_name_the_button_and_an_https_main_address(self):
         # The review_ease gate and the move from an old address (add-on 14 and 15) read these.
@@ -60,6 +61,13 @@ class Contracts(unittest.TestCase):
         features, public_url = self.api.server_info()
         self.assertIn("review_ease", features)
         self.assertEqual("https://anki.example.test", address.main_address({"public_url": public_url}))
+
+    def test_only_a_list_can_enable_server_features(self):
+        for value in ({"reports": False}, True, 123, "reports", None):
+            with self.subTest(value=value), patch.object(client, "request_json", return_value={"features": value}):
+                self.assertEqual((frozenset(), None), self.api.server_info())
+        with patch.object(client, "request_json", return_value={"features": ["reports", 3, "reports", "block"]}):
+            self.assertEqual((frozenset({"reports", "block"}), None), self.api.server_info())
 
     def test_profile_and_upload_produce_the_same_confirmed_day(self):
         self.routes = {("GET", "/api/profile/hill"): "profile", ("POST", "/api/reviews/hill"): "upload"}
