@@ -406,11 +406,17 @@ class Moments(unittest.TestCase):
         self.mw.state = "overview"
         self.offer(item)
         card = self.presenter._card
-        self.assertNotIn("Tell friends", [button.text() for button in card._dialog.findChildren(QPushButton)])
+        pending = card._actions.itemAt(0).widget()
+        self.assertEqual("Tell friends", pending.text())
+        self.assertFalse(pending.isEnabled())
+        self.assertEqual("Uploading your study…", card._status.text())
+        self.assertEqual(1, card._actions.count())
         enriched = dict(item, share={"title": "My streak", "body": "Today counts", "win": 7})
         self.offer(enriched)
         self.assertIs(card, self.presenter._card)
-        self.assertIn("Tell friends", [button.text() for button in card._dialog.findChildren(QPushButton)])
+        self.assertEqual("", card._status.text())
+        bar = card._actions.itemAt(0).widget()
+        self.assertIn("Tell friends", [button.text() for button in bar.findChildren(QPushButton) if button.isEnabled()])
 
     def test_daily_moment_passes_its_confirmed_streak_to_the_picture(self):
         item = dict(self.item("secured:2", "secured"), streak=29,
