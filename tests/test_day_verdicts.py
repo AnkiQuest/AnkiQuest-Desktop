@@ -125,6 +125,27 @@ class Library(unittest.TestCase):
             (folder / "ankiquest_rules.dll").write_bytes(b"newer")
             self.assertNotEqual(copy, native_rules._unlocked(folder, "windows", copies))
 
+    def test_windows_temp_path_braces_are_literal_in_the_dll_name(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp) / "rules"
+            platform = folder / "windows-x86_64"
+            platform.mkdir(parents=True)
+            copies = Path(temp) / "{profile}"
+            # UniFFI formats the whole path on Windows, including the temp folder.
+            (platform / native_rules.BINDINGS).write_text(
+                "import os\n"
+                "dll = os.path.join(os.path.dirname(__file__), '{}.dll').format('ankiquest_rules')\n",
+                encoding="utf-8",
+            )
+            with patch.object(native_rules, "FOLDER", folder), patch.object(native_rules, "_cache", {}), \
+                    patch.object(native_rules, "platform_folder", return_value=platform.name), \
+                    patch.object(native_rules, "_system", return_value="windows"), \
+                    patch.object(tempfile, "gettempdir", return_value=str(copies)):
+                rules = native_rules.load()
+            self.assertIsNotNone(rules)
+            self.assertEqual(Path(rules.__file__).with_suffix(".dll"), Path(rules.dll))
+            self.assertTrue(Path(rules.__file__).is_file())
+
     def test_platform_folders(self):
         self.assertEqual("linux-x86_64", native_rules.platform_folder("linux", "x86_64"))
         self.assertEqual("linux-aarch64", native_rules.platform_folder("linux", "aarch64"))
