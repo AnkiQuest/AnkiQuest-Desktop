@@ -2,9 +2,9 @@
 from dataclasses import dataclass
 from enum import Enum, auto
 
-from aqt.qt import QApplication, QCheckBox, QComboBox, QDialog, QGridLayout, QHBoxLayout, QLineEdit, QPushButton, QTabWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, Qt
+from aqt.qt import QApplication, QCheckBox, QComboBox, QDialog, QGridLayout, QHBoxLayout, QLineEdit, QMessageBox, QPushButton, QTabWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, Qt
 
-from . import inbox, reports, reports_ui, share_ui, social_data
+from . import home, inbox, reports, reports_ui, share_ui, social_data
 from .language import tr
 from .social_data import _Social
 
@@ -120,7 +120,7 @@ class _Window:
         layout.addWidget(self._people_tree, 1)
         actions = QHBoxLayout()
         self._person_buttons = []
-        for index in range(2):
+        for index in range(3):
             button = QPushButton()
             button.hide()
             button.clicked.connect(lambda _checked=False, index=index: self._person_action(index))
@@ -153,20 +153,47 @@ class _Window:
         item = self._people_tree.currentItem()
         return item.data(0, Qt.ItemDataRole.UserRole) if item else None
 
+    def _block_action(self, user):
+        return social_data._block_action(self._people, self._api.name, user, home.known_features(self._api))
+
+    def _confirm_block(self, user):
+        question = QMessageBox(self._dialog)
+        question.setWindowTitle(tr("Block"))
+        question.setTextFormat(Qt.TextFormat.PlainText)
+        question.setText(tr("Block %s? This stops direct contact in both directions. It ends any friendship. Unblocking won’t restore it. The player won’t be notified.") % user)
+        block = question.addButton(tr("Block"), QMessageBox.ButtonRole.DestructiveRole)
+        cancel = question.addButton(QMessageBox.StandardButton.Cancel)
+        question.setDefaultButton(cancel)
+        question.exec()
+        return question.clickedButton() is block
+
+    def _apply_block(self, user, action):
+        if not self._owns() or self._busy() or action is None:
+            return
+        if action is _Social.BLOCK and not self._confirm_block(user):
+            return
+        # The modal can process a refresh, a profile switch or a close.
+        if self._owns() and self._block_action(user) is action:
+            self._change(action, user=user)
+
     def _person_choices(self):
         person = self._person()
         if person is None:
             return []
         section, user = person
+        action = self._block_action(user)
+        if section == "blocked":
+            return [(action, tr("Unblock"))] if action is _Social.UNBLOCK else []
+        extra = [(action, tr("Block"))] if action is _Social.BLOCK else []
         if section == "incoming":
-            return [(_Social.BEFRIEND, tr("Accept request")), (_Social.UNFRIEND, tr("Decline request"))]
+            return [(_Social.BEFRIEND, tr("Accept request")), (_Social.UNFRIEND, tr("Decline request"))] + extra
         if section == "outgoing":
-            return [(_Social.UNFRIEND, tr("Cancel request"))]
+            return [(_Social.UNFRIEND, tr("Cancel request"))] + extra
         if section == "muted":
-            return [(_Social.UNMUTE, tr("Unmute"))]
+            return [(_Social.UNMUTE, tr("Unmute"))] + extra
         muted = user in {row["user"] for row in self._people.get("muted", [])}
         return [(_Social.UNFRIEND, tr("Remove friend")),
-                (_Social.UNMUTE, tr("Unmute")) if muted else (_Social.MUTE, tr("Mute"))]
+                (_Social.UNMUTE, tr("Unmute")) if muted else (_Social.MUTE, tr("Mute"))] + extra
 
     def _person_selected(self):
         if self._profile_report is not None:
@@ -180,7 +207,11 @@ class _Window:
     def _person_action(self, index):
         choices, person = self._person_choices(), self._person()
         if person is not None and index < len(choices):
-            self._change(choices[index][0], user=person[1])
+            action = choices[index][0]
+            if action in (_Social.BLOCK, _Social.UNBLOCK):
+                self._apply_block(person[1], action)
+            else:
+                self._change(action, user=person[1])
 
     def _add_friend(self):
         user = self._username.text().strip()
@@ -202,8 +233,11 @@ class _Window:
         self._public.setEnabled("public" in people)
         self._public.blockSignals(False)
         self._people_tree.clear()
-        for key, title in (("friends", tr("Friends")), ("incoming", tr("Incoming requests")),
-                           ("outgoing", tr("Outgoing requests")), ("muted", tr("Muted players"))):
+        sections = [("friends", tr("Friends")), ("incoming", tr("Incoming requests")),
+                    ("outgoing", tr("Outgoing requests")), ("muted", tr("Muted players"))]
+        if people.get("blocked"):
+            sections.append(("blocked", tr("Blocked")))
+        for key, title in sections:
             parent = QTreeWidgetItem(["%s (%d)" % (title, len(people.get(key, [])))])
             self._people_tree.addTopLevelItem(parent)
             for person in people.get(key, []):
@@ -267,6 +301,10 @@ class _Window:
         self._leave.clicked.connect(lambda: self._group_action(_Social.LEAVE))
         for index, button in enumerate((self._copy, self._new_invite, self._remove, self._leave)):
             actions.addWidget(button, index // 2, index % 2)
+        self._member_block = QPushButton()
+        self._member_block.hide()
+        self._member_block.clicked.connect(self._block_member)
+        actions.addWidget(self._member_block, 2, 1)
         self._group_report = self._report_button(lambda: reports.group(self._group()))
         if self._group_report is not None:
             self._group_report.hide()
@@ -310,10 +348,21 @@ class _Window:
         self._leave.setEnabled(group is not None)
         self._member_selected()
 
+    def _member_user(self):
+        selected = self._members.currentItem()
+        return selected.data(0, Qt.ItemDataRole.UserRole) if selected else None
+
     def _member_selected(self):
-        group, selected = self._group(), self._members.currentItem()
-        user = selected.data(0, Qt.ItemDataRole.UserRole) if selected else None
+        group, user = self._group(), self._member_user()
         self._remove.setEnabled(bool(group and group["owner"] and user and user != self._api.name))
+        action = self._block_action(user)
+        self._member_block.setVisible(action is not None)
+        if action:
+            self._member_block.setText(tr("Unblock") if action is _Social.UNBLOCK else tr("Block"))
+
+    def _block_member(self):
+        user = self._member_user()
+        self._apply_block(user, self._block_action(user))
 
     def _group_action(self, action, **fields):
         group = self._group()

@@ -15,6 +15,18 @@ class Social(unittest.TestCase):
     def setUp(self):
         self.api = SimpleNamespace(base="https://quest.test", user="hill", _request=Mock(return_value={}))
 
+    def test_blocking_depends_on_server_support_and_the_players_own_list(self):
+        people = {"blocked": [{"user": "ana"}]}
+        for features in (None, frozenset(), {"mute"}):
+            self.assertIsNone(data._block_action(people, "hill", "ana", features))
+        for user in ("hill", "", None):
+            self.assertIsNone(data._block_action(people, "hill", user, {"block"}))
+        for target, action in (("ana", "unblock"), ("friend", "block")):
+            change = data._block_action(people, "hill", target, {"block"})
+            data._change(self.api, change, user=target)
+            self.api._request.assert_called_with("/api/social/hill", {"action": action, "user": target})
+        self.assertIs(data._Social.BLOCK, data._block_action({}, "hill", "ana", {"block"}))
+
     def test_a_creation_retry_keeps_its_key_but_an_edited_goal_gets_a_new_one(self):
         draft = data._Draft()
         fields = dict(title=" Three study days ", kind="study_days", cooperative=False, target=3,
