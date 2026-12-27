@@ -428,7 +428,7 @@ def _name_section(parent, layout, taskman, api, current, on_saved, open_link):
 def settings_dialog(
     parent, config, on_test, on_upload_all, companion="aki", on_account=None, *,
     extra=None, on_manage=None, on_decks=None, on_privacy=None, on_two_factor=None, on_countdowns=None,
-    on_debug=None, donation_choices=None,
+    on_debug=None, donation_choices=None, donation_run=None,
 ):
     """One scrollable dialog. Server sections save only for the account they loaded."""
     dialog = QDialog(parent)
@@ -518,7 +518,8 @@ def settings_dialog(
     upload = QPushButton(tr("Upload everything again"))
     upload.clicked.connect(on_upload_all)
     data.addWidget(upload)
-    donations = donation_ui.Controls(data, donation_choices)
+    donations = donation_ui.Controls(data, donation_choices, donation_run)
+    dialog.finished.connect(donations.close)
 
     rank = QCheckBox(tr("Tell me when my place on the leaderboard changes"))
     rank.setChecked(bool(config.get("notify_rank", True)))

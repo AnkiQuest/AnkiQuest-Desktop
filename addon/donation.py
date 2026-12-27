@@ -123,8 +123,18 @@ class Choices:
         self._id = self._state = None
         return False
 
+    def available(self):
+        return self._matches()
+
+    def verified(self):
+        return self._matches() and isinstance(self._state, frozenset)
+
+    def clear(self):
+        """Discard the displayed status and reject any reply still in flight."""
+        self._state = None
+
     def begin(self):
-        """Main thread. Return the background GET. No caller sends it in this build."""
+        """Main thread. Return the background GET for the original collection."""
         if not self._matches():
             return None
         lookup = self._state = object()
@@ -154,4 +164,4 @@ class Choices:
 
     def enrolled(self, recipient):
         """A read-only setting. A transfer would need its own fresh lookup."""
-        return self._matches() and isinstance(self._state, frozenset) and recipient in self._state
+        return self.verified() and recipient in self._state

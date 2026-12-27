@@ -229,9 +229,60 @@ class Controls(unittest.TestCase):
         ui = load_in_package("donation_label_test", "donation_ui")
         language = load_in_package("donation_label_test", "language")
         for strings in (language.GERMAN, language.SPANISH, language.FRENCH, language.PORTUGUESE):
-            for label in (*ui.LABELS.values(), ui.SUMMARY, ui.UNAVAILABLE):
+            for label in (*ui.LABELS.values(), ui.SUMMARY, ui.UNAVAILABLE, ui.CHECK, ui.UNKNOWN):
                 self.assertTrue(strings[label])
             self.assertIn("Jonathan Schoreels", strings[ui.SUMMARY])
+
+    def test_check_status_is_explicit_read_only_and_bound_to_the_dialog(self):
+        fake_anki(self, SimpleNamespace())
+        donation = load_in_package("lookup_test", "donation")
+        ui = load_in_package("lookup_test", "donation_ui")
+        api = SimpleNamespace(configured=True, donation=Mock(return_value=record(ENROLLED, OUT)))
+        collection = Mock()
+        collection.get_config.return_value = ID
+        choices = donation.Choices(collection, api, lambda: True)
+        run, button, server, campaign = Mock(), Mock(), Mock(), Mock()
+        with patch.object(ui, "QCheckBox", side_effect=[server, campaign]), patch.object(ui, "QPushButton", return_value=button):
+            controls = ui.Controls(Mock(), choices, run)
+        controls.current(True)
+        run.assert_not_called()
+        click = button.clicked.connect.call_args.args[0]
+        click()
+        button.setEnabled.assert_called_with(False)
+        fetch, done = run.call_args.args
+        api.donation.assert_not_called()
+        done(Mock(result=fetch))
+        server.setChecked.assert_called_with(True)
+        campaign.setChecked.assert_called_with(False)
+        button.setEnabled.assert_called_with(True)
+        click()
+        server.setChecked.assert_called_with(False)
+        fetch, done = run.call_args.args
+        controls.current(False)
+        controls.current(True)
+        done(Mock(result=fetch))
+        server.setChecked.assert_called_with(False)
+        click()
+        fetch, done = run.call_args.args
+        controls.close()
+        server.reset_mock()
+        done(Mock(result=fetch))
+        server.setChecked.assert_not_called()
+        collection.set_config.assert_not_called()
+
+    def test_missing_id_or_server_support_never_offers_a_lookup(self):
+        fake_anki(self, SimpleNamespace())
+        donation = load_in_package("unavailable_test", "donation")
+        ui = load_in_package("unavailable_test", "donation_ui")
+        api = SimpleNamespace(configured=True, donation=Mock())
+        collection = Mock()
+        for value, run in ((None, Mock()), (ID, None)):
+            collection.get_config.return_value = value
+            choices = donation.Choices(collection, api, lambda: True)
+            with patch.object(ui, "QPushButton") as button:
+                ui.Controls(Mock(), choices, run).current(True)
+                button.assert_not_called()
+        api.donation.assert_not_called()
 
     def test_staged_connection_hides_choices_and_controls_never_write(self):
         fake_anki(self, SimpleNamespace())

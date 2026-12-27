@@ -1348,6 +1348,7 @@ def open_settings():
         on_two_factor=_open_two_factor,
         on_debug=open_mood_debug,
         donation_choices=donation.Choices(target.collection, original, lambda: target.current(client())),
+        donation_run=mw.taskman.run_in_background if "donations" in (home.known_features(original) or ()) else None,
     )
     if values is None:
         return
