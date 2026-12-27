@@ -20,23 +20,23 @@ class Reports(unittest.TestCase):
         self.source = reports.notification(self.api, self.entry)
         self.reason = reports.Reason.HARASSMENT
 
-    def test_release_refuses_even_an_advertising_server(self):
+    def test_only_a_server_with_reports_offers_them(self):
         package = __import__("aq_reports")
         home = SimpleNamespace(known_features=lambda api: {"reports"})
         with patch.object(package, "home", home, create=True):
+            self.assertTrue(reports.available(self.api))
+            self.api.configured = False
             self.assertFalse(reports.available(self.api))
-            with self.assertRaises(ValueError):
-                reports.history(self.api)
-            with self.assertRaises(ValueError):
-                reports.send(self.api, self.source, self.reason)
-            with self.assertRaises(ValueError):
-                reports.withdraw(self.api, RECEIPT)
-            with patch.object(reports, "_ENABLED", True):
-                self.assertTrue(reports.available(self.api))
-                home.known_features = lambda api: None
+            self.api.configured = True
+            for features in (None, {"messages"}):
+                home.known_features = lambda api, known=features: known
                 self.assertFalse(reports.available(self.api))
-                home.known_features = lambda api: {"messages"}
-                self.assertFalse(reports.available(self.api))
+                with self.assertRaises(ValueError):
+                    reports.history(self.api)
+                with self.assertRaises(ValueError):
+                    reports.send(self.api, self.source, self.reason)
+                with self.assertRaises(ValueError):
+                    reports.withdraw(self.api, RECEIPT)
         self.assertEqual(self.api.sent, [])
 
     def test_history_keeps_only_submitted_times_and_private_receipts(self):
