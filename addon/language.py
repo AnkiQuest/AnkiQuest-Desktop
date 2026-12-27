@@ -2773,3 +2773,34 @@ PORTUGUESE.update({
     "The server stores your username. Operators see the selected item, its author and your reason. Reporting does not mute anyone. Reports are deleted 30 days after resolution or 90 days after submission, whichever comes first.": "O servidor guarda o teu nome de utilizador. Os operadores veem o conteúdo selecionado, o autor e o teu motivo. Denunciar não silencia ninguém. A denúncia é eliminada 30 dias após a resolução ou 90 dias após o envio, consoante o que ocorrer primeiro.",
     "Could not complete the report action. Try again.": "Não foi possível concluir a ação da denúncia. Tenta novamente.",
 })
+
+
+# Signing in with a provider in the browser (AnkiQuest-Server docs/mobile-api.md).
+SPANISH.update({
+    "Sign in with %s": "Iniciar sesión con %s",
+    "You can close this tab and go back to Anki.": "Puedes cerrar esta pestaña y volver a Anki.",
+    "Finish signing in in your browser, then come back here.": "Termina de iniciar sesión en el navegador y vuelve aquí.",
+    "Sign-in was cancelled.": "Se canceló el inicio de sesión.",
+    "Sign-in failed. Try again.": "No se pudo iniciar sesión. Inténtalo de nuevo.",
+})
+GERMAN.update({
+    "Sign in with %s": "Mit %s anmelden",
+    "You can close this tab and go back to Anki.": "Du kannst diesen Tab schließen und zu Anki zurückkehren.",
+    "Finish signing in in your browser, then come back here.": "Schließe die Anmeldung im Browser ab und komm dann hierher zurück.",
+    "Sign-in was cancelled.": "Die Anmeldung wurde abgebrochen.",
+    "Sign-in failed. Try again.": "Die Anmeldung ist fehlgeschlagen. Versuch es noch einmal.",
+})
+FRENCH.update({
+    "Sign in with %s": "Se connecter avec %s",
+    "You can close this tab and go back to Anki.": "Tu peux fermer cet onglet et revenir à Anki.",
+    "Finish signing in in your browser, then come back here.": "Termine la connexion dans ton navigateur, puis reviens ici.",
+    "Sign-in was cancelled.": "La connexion a été annulée.",
+    "Sign-in failed. Try again.": "La connexion a échoué. Réessaie.",
+})
+PORTUGUESE.update({
+    "Sign in with %s": "Iniciar sessão com %s",
+    "You can close this tab and go back to Anki.": "Podes fechar este separador e voltar ao Anki.",
+    "Finish signing in in your browser, then come back here.": "Termina o início de sessão no navegador e depois volta aqui.",
+    "Sign-in was cancelled.": "O início de sessão foi cancelado.",
+    "Sign-in failed. Try again.": "Não foi possível iniciar sessão. Tenta novamente.",
+})
