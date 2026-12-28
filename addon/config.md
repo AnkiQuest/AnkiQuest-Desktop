@@ -4,11 +4,11 @@ On the first profile open after you install AnkiQuest, or update to a version wi
 
 After that, an unconnected profile offers sign-in when it opens. **Not now** dismisses the offer for that profile; **Later** on Aki's greeting does the same for the profile she greeted in. You can sign in later from **Tools → AnkiQuest → Settings → Account** or the link under the deck list.
 
-The sign-in dialog starts with the main AnkiQuest server. If you self-host, enter your server address. Use HTTPS for a server outside your local network. After sign-in the add-on keeps a token for this computer.
+The sign-in dialog starts with the main AnkiQuest server. If you self-host, enter your server address. Use HTTPS for a server outside your local network. After sign-in the add-on keeps a token for this computer in its `user_files` folder, outside this configuration. You never type or copy it.
 
 Use **Switch account…** or **Sign out** in **Tools → AnkiQuest → Settings**. Signing out clears the saved connection and account data shown in the add-on. Your upload checkpoint stays with that server and account in this Anki profile, so signing back in continues with new reviews.
 
-Open **Tools → AnkiQuest → Settings** to change your preferences. **Manage account on the website…** opens the account settings for your server, including devices, sign-in methods and your data. On a server that offers it, **Two-factor authentication…** opens the website's two-factor settings; once it is on, signing in here asks for the code from your authenticator app or a recovery code. **Manual connection** contains the server, player and token fields and the connection check.
+Open **Tools → AnkiQuest → Settings** to change your preferences. **Manage account on the website…** opens the account settings for your server, including devices, sign-in methods and your data. On a server that offers it, **Two-factor authentication…** opens the website's two-factor settings; once it is on, signing in here asks for the code from your authenticator app or a recovery code. **Manual connection** contains the server and player fields and the connection check.
 
 The settings dialog has four groups and scrolls within the window:
 
@@ -34,9 +34,9 @@ For the GitHub package, once a day and from **Tools → AnkiQuest → Check for 
 
 At the end of **Tools → AnkiQuest**, **Rate AnkiQuest** opens the add-on's AnkiWeb page or its GitHub repository, **AnkiQuest changelog** shows the release notes of the installed version, with **All releases** and **Rate AnkiQuest**, and **Report a bug** opens the bug report form on GitHub. When no browser opens the link, it is copied to the clipboard.
 
-a line under the deck list shows your weekly place, level and streak. its links and **Tools → AnkiQuest → Website** open the website in a window inside Anki, already signed in with your token, where you can see the leaderboard, reply to messages and join challenges.
+a line under the deck list shows your weekly place, level and streak. its links and **Tools → AnkiQuest → Website** open the website in a window inside Anki, already signed in, where you can see the leaderboard, reply to messages and join challenges.
 
-review log rows (card id, timestamp, previous and new interval, time taken, review type) and deck progress (deck IDs, names, daily remaining counts and review counts) are sent to your server, never card content. deck names and progress are available privately through your upload token.
+review log rows (card id, timestamp, previous and new interval, time taken, review type) and deck progress (deck IDs, names, daily remaining counts and review counts) are sent to your server, never card content. deck names and progress are available privately to your account.
 
 when a card you forgot at least four times finally earns an interval of three weeks or more, it joins your moments. after studying, its native card shows lapses, answers and days since the first answer. the label suggestion comes from the rendered front, with markup and sounds removed, or a readable note field. it stays on your computer until **Save label**; **Remove label** deletes the saved label. **Tell friends** shares the conquest, and **Undo** is available while the server allows it. a friend’s reply or cheer can close that window early.
 
@@ -65,6 +65,6 @@ to give friends a copy of a deck, open **Tools → AnkiQuest → Send a deck**, 
 
 the settings window also switches streak protection on or off, turns all deck completion alerts you receive on or off, unsubscribes you from specific people (people you muted before show as unsubscribed), and shows when reviews were last uploaded. these choices live on the server and apply across your devices.
 
-**Ctrl+Shift+K** opens the ankiquest website window. with a server and player but no token, reviews are only previewed: you still see the XP feedback if the server shows that player publicly, and nothing is stored.
+**Ctrl+Shift+K** opens the ankiquest website window. with a server and player but no sign-in, reviews are only previewed: you still see the XP feedback if the server shows that player publicly, and nothing is stored.
 
-For a manual connection, set `url` to your server address, `user` to your player name and `token` to your upload token. When the server advertises a different main HTTPS address, the add-on switches after verifying your token there.
+For a manual connection, set `url` to your server address and `user` to your player name, then sign in. When the server advertises a different main HTTPS address, the add-on switches after verifying your sign-in there.

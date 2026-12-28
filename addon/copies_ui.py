@@ -186,7 +186,7 @@ def announce(offers, names, quiet):
 def _configured():
     api = state["client"]()
     if not api.configured:
-        tooltip(tr("Set the server, player and token in AnkiQuest settings first."))
+        tooltip(tr("Sign in to AnkiQuest first."))
         return None
     return api
 

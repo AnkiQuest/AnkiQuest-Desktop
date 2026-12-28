@@ -1022,7 +1022,7 @@ class HomeTests(unittest.TestCase):
             there.devices.side_effect = OSError("unauthorized")
         self.home.Client = Mock(return_value=there)
         self.addon.client = lambda: self.addon.Client(
-            self.settings["url"], self.settings["user"], self.settings["token"], "en")
+            self.settings["url"], self.settings["user"], self.addon.config()["token"], "en")
         self.mw.pm.profile[self.home.SESSION_KEY] = {"account": ["https://example.test", "hill"], "reviews": 2}
         self.settings[self.home.SETUP_SHOWN] = ["https://example.test hill"]
         self.home.local["capabilities"] = None
@@ -1091,7 +1091,7 @@ class HomeTests(unittest.TestCase):
         self.settings["profile_choice"] = [{"url": self.api.base, "user": "hill", "profile": "private"}]
         self.addon._adopt_username(self.api, "zoe")
         self.assertEqual(self.settings["user"], "zoe")
-        self.assertEqual(self.settings["token"], "secret")
+        self.assertEqual(self.addon.config()["token"], "secret")
         self.assertEqual(self.settings["profile_choice"][0]["user"], "zoe")
         records = self.mw.pm.profile[self.addon.UPLOADS_KEY][self.api.base]
         self.assertNotIn("hill", records)

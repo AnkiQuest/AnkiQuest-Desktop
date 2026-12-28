@@ -26,7 +26,7 @@ class SignUp(_HeldTasks):
         Server.headers.clear()
         self.addCleanup(setattr, Server, "social", Server.Social.ANSWER)
         self.settings = {"url": "", "user": "", "token": ""}
-        self.addon.client = lambda: self.addon.Client(self.settings.get("url", ""), self.settings.get("user", ""), self.settings.get("token", ""))
+        self.addon.client = lambda: self.addon.Client(self.settings.get("url", ""), self.settings.get("user", ""), self.addon.config()["token"])
         self.addon.refresh_shared_decks = Mock()
         self.addon.refresh = Mock()
         self.addon.poll = Mock()
@@ -100,7 +100,7 @@ class SignUp(_HeldTasks):
         self.addon.ui.ask_profile_retry.return_value = True
         self.addon._finish_sign_in(account)
         self.addon.ui.ask_profile_retry.assert_called_once()
-        self.assertEqual("first-token", self.settings["token"])
+        self.assertEqual("first-token", self.addon.config()["token"])
         self.finish()
 
         self.assertEqual(1, [path for path, _ in Server.received].count("/api/accounts"))

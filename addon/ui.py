@@ -504,9 +504,13 @@ def settings_dialog(
     url = QLineEdit(config.get("url", ""))
     url.setPlaceholderText(DEFAULT_SERVER)
     user = QLineEdit(config.get("user", ""))
-    token = QLineEdit(config.get("token", ""))
-    token.setEchoMode(QLineEdit.EchoMode.Password)
-    original = tuple(field.text().strip() for field in (url, user, token))
+    # The token is never shown: signing in replaces it and signing out clears it.
+    token = config.get("token", "")
+
+    def connection():
+        return url.text().strip(), user.text().strip(), token.strip()
+
+    original = connection()
     signed_in = all(original)
     signed_server = url.text().strip() if signed_in else None
     identity = QLabel(tr("Signed in as %s on %s") % (user.text(), signed_server) if signed_in else "")
@@ -520,13 +524,13 @@ def settings_dialog(
         account = QPushButton(tr("Switch account…") if signed_in else tr("Sign in or create account…"))
 
         def change_account():
-            nonlocal signed_server
+            nonlocal signed_server, token
             answer = on_account(url.text().strip())
             if not answer:
                 return
             url.setText(answer["url"])
             user.setText(answer["user"])
-            token.setText(answer["token"])
+            token = answer["token"]
             signed_server = answer["url"]
             identity.setText(tr("Signed in as %s on %s") % (answer["user"], signed_server))
             identity.show()
@@ -534,6 +538,7 @@ def settings_dialog(
             sign_out.show()
             if manage is not None:
                 manage.show()
+            account_changed()
 
         account.clicked.connect(change_account)
         account_layout.addWidget(account)
@@ -552,15 +557,17 @@ def settings_dialog(
         account_layout.addWidget(two_factor_note)
 
     def forget_account():
-        for field in (url, user, token):
-            field.clear()
+        nonlocal token
+        url.clear()
+        user.clear()
+        token = ""
         dialog.accept()
 
     sign_out.clicked.connect(forget_account)
     sign_out.setVisible(signed_in)
     account_layout.addWidget(sign_out)
     fields = _folded(tr("Manual connection"), account_layout)
-    for title, field in ((tr("Server"), url), (tr("Player"), user), (tr("Token"), token)):
+    for title, field in ((tr("Server"), url), (tr("Player"), user)):
         fields.addWidget(QLabel(title))
         fields.addWidget(field)
     data = _folded(tr("Data"), account_layout)
@@ -634,27 +641,27 @@ def settings_dialog(
     account_layout.addWidget(account_note)
 
     def account_changed():
-        changed = original != tuple(field.text().strip() for field in (url, user, token))
+        changed = original != connection()
         for panel in server_panels:
             panel.setEnabled(signed_in and not changed)
         reminders._set_account(reminders_ui._Account.SAVED if signed_in and not changed else reminders_ui._Account.STAGED)
         upload.setEnabled(signed_in and not changed)
         account_note.setVisible(changed)
 
-    for field in (url, user, token):
+    for field in (url, user):
         field.textChanged.connect(account_changed)
     account_changed()
     test = QPushButton(tr("Test connection"))
-    test.clicked.connect(lambda: on_test(_values(url, user, token, rank, hours, channel, config)))
+    test.clicked.connect(lambda: on_test(_values(*connection(), rank, hours, channel, config)))
     fields.addWidget(test)
     layout.addLayout(_buttons(dialog, tr("Save")))
 
     if not dialog.exec():
         return None
-    if finish and original == tuple(field.text().strip() for field in (url, user, token)):
+    if finish and original == connection():
         finish()
     return dict(
-        _values(url, user, token, rank, hours, channel, config), **today_values(), **reminders._values(), **optimize_values(),
+        _values(*connection(), rank, hours, channel, config), **today_values(), **reminders._values(), **optimize_values(),
         **{settings_sync.SWITCH: sync.isChecked()},
     )
 
@@ -664,9 +671,9 @@ def _values(url, user, token, rank, hours, channel, config):
     picked = config.get("update_channel", "stable") if channel is None else channel.currentData()
     return {
         "update_channel": picked or "stable",
-        "url": url.text().strip(),
-        "user": user.text().strip(),
-        "token": token.text().strip(),
+        "url": url,
+        "user": user,
+        "token": token,
         "notify_rank": rank.isChecked(),
         "streak_hours": hours.value(),
     }

@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 from . import address, board, delivery, heatmap_ui, home, notify, ui, updates, web
 from . import companion_ui, greeting, inbox_ui, moments, moments_ui, moods, reveal_ui, share, sharing
-from . import password_prompt, password_ui, profile_choice, provider_sign_in, reports_ui, visibility
+from . import credential, password_prompt, password_ui, profile_choice, provider_sign_in, reports_ui, visibility
 from .inbox import CHALLENGE_ROUTE
 from .language import plural, tr
 from .client import (
@@ -229,7 +229,21 @@ mw.addonManager.setWebExports(__name__, r"art/(aki|ankilope|anki_tan|bluma)_[a-z
 
 
 def config():
-    return mw.addonManager.getConfig(__name__) or {}
+    """The settings, with the token from its own file (credential). A token still in the
+    configuration, as earlier versions kept it, moves there first."""
+    stored = mw.addonManager.getConfig(__name__) or {}
+    if "token" in stored:
+        _write_config(stored)
+        stored = mw.addonManager.getConfig(__name__) or {}
+    return dict(stored, token=credential.read())
+
+
+def _write_config(values):
+    """Writes `values`, with any token in its own file and not in the configuration."""
+    values = dict(values)
+    if "token" in values:
+        credential.write(values.pop("token") or "")
+    mw.addonManager.writeConfig(__name__, values)
 
 
 def save_config(values):
@@ -241,7 +255,7 @@ def save_config(values):
     current.update(values)
     if changed is not None:
         current[settings_sync.CHANGED_KEY] = changed
-    mw.addonManager.writeConfig(__name__, current)
+    _write_config(current)
     if wanted:
         sync_settings()
 
@@ -302,7 +316,7 @@ def _apply_synced(snapshot, account, updates, changed):
     if (api.base, api.user, api.token) != account or not settings_sync.enabled(current):
         return
     settled, applied = settings_sync.settle(snapshot, current, updates, changed)
-    mw.addonManager.writeConfig(__name__, settled)
+    _write_config(settled)
     if applied:
         redraw()
 
@@ -339,9 +353,7 @@ def _offer_countdowns():
         return
 
     # What was added leaves this computer's list; what did not fit stays on it.
-    mw.addonManager.writeConfig(
-        __name__, settings_sync.keep_signed_out(latest, "countdowns", countdowns.stored(found.left))
-    )
+    _write_config(settings_sync.keep_signed_out(latest, "countdowns", countdowns.stored(found.left)))
     save_config({countdowns.CONFIG_KEY: countdowns.stored(found.account)})
     if found.left:
         tooltip(countdowns.left_text(len(found.left), plural))
@@ -465,7 +477,7 @@ def _request_upload(request, *, attempts=0):
     history = request.mode == UploadMode.HISTORY
     if not api.configured:
         if history:
-            tooltip(tr("Set the server, player and token in AnkiQuest settings first."))
+            tooltip(tr("Sign in to AnkiQuest first."))
         else:
             preview.refresh(mw, api, request.show_feedback, tooltip)
         return
@@ -1024,7 +1036,7 @@ def account_error(error):
         if error.status == 401:
             return tr("Username or password not recognized.")
         if error.status == 403:
-            return tr("This server does not take new accounts. Ask whoever runs it for a token.")
+            return tr("This server does not take new accounts. Ask whoever runs it for one.")
         if error.status == 409:
             return tr("That username is taken. Pick another one.")
         if error.status == 429:
@@ -1249,9 +1261,7 @@ def _save_account_config(values, *, renamed=False):
     if renamed and profile is not None:
         address.rename_profile(profile, old.base, old.user, new.user)
     if not renamed and (old.base, old.user) != (new.base, new.user):
-        mw.addonManager.writeConfig(
-            __name__, settings_sync.switch_account(config(), _account_id(old), _account_id(new))
-        )
+        _write_config(settings_sync.switch_account(config(), _account_id(old), _account_id(new)))
     offer = _CountdownOffer.AFTER_SYNC if new.configured else _CountdownOffer.NONE
 
     # Retain the review watermark and undo history for a return to this account.
@@ -1508,7 +1518,7 @@ def settings_sections(dialog, groups):
 def test_connection(values):
     api = Client(values["url"], values["user"], values["token"], anki.lang.current_lang)
     if not api.configured:
-        tooltip(tr("Fill in the server, player and token first."))
+        tooltip(tr("Sign in first."))
         return
 
     def done(future):
@@ -1529,7 +1539,7 @@ def upload_everything():
 def open_deck_notifications():
     api = client()
     if mw.col is None or not api.configured:
-        tooltip(tr("Set the server, player and token in AnkiQuest settings first."))
+        tooltip(tr("Sign in to AnkiQuest first."))
         return
     col = mw.col
     target = UploadTarget(col, mw.pm.profile, (api.base, api.user, api.token))
@@ -1857,7 +1867,7 @@ def open_companion(parent=None):
     """The companion picker for the signed-in account."""
     api = client()
     if not api.configured:
-        tooltip(tr("Set the server, player and token in AnkiQuest settings first."))
+        tooltip(tr("Sign in to AnkiQuest first."))
         return None
     account = [api.base, api.user, api.token]
 
@@ -1900,7 +1910,7 @@ def _companion_saved(account, companion):
 def open_native_inbox():
     api = client()
     if not api.configured:
-        tooltip(tr("Set the server, player and token in AnkiQuest settings first."))
+        tooltip(tr("Sign in to AnkiQuest first."))
         return
     dialog = inbox_ui.inbox_dialog(mw, api, current_companion(), client, mw.taskman.run_in_background, _open_inbox_path, on_replied)
     dialog.context._after_change = lambda: poll(quiet=True)

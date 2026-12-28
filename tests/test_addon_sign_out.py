@@ -19,9 +19,9 @@ class SignOut(_HeldTasks):
         self.checkpoint.update(through=self.now - 1000, shared={5: ["friend"]})
 
     def current_client(self):
-        if not self.settings.get("token"):
+        if not self.addon.config()["token"]:
             return self.addon.Client("", "", "")
-        self.api.token = self.settings["token"]
+        self.api.token = self.addon.config()["token"]
         return self.api
 
     def sign_out(self):
@@ -38,7 +38,7 @@ class SignOut(_HeldTasks):
 
         self.sign_out()
 
-        self.assertEqual("", self.settings["token"])
+        self.assertEqual("", self.addon.config()["token"])
         self.assertEqual("", self.settings["user"])
         self.assertEqual([], self.addon.state["inbox"])
         self.assertNotIn(self.addon.INBOX_KEY, self.profile)
@@ -87,7 +87,7 @@ class PrivateCountdowns(_HeldTasks):
         self.addon.poll = Mock()
         self.home.sync_goal = Mock()
         self.addon.client = lambda: self.addon.Client(
-            self.settings.get("url", ""), self.settings.get("user", ""), self.settings.get("token", "")
+            self.settings.get("url", ""), self.settings.get("user", ""), self.addon.config()["token"]
         )
         self.synced = []
         self.addon.sync_settings = lambda: self.synced.append(dict(self.settings))
@@ -174,7 +174,7 @@ class PrivateOptimizeReminder(_HeldTasks):
     def account(self):
         """A real client for the signed-in user, talking to that user's settings on a fake server."""
         user = self.settings.get("user", "")
-        api = self.addon.Client(self.settings.get("url", ""), user, self.settings.get("token", ""))
+        api = self.addon.Client(self.settings.get("url", ""), user, self.addon.config()["token"])
         if not api.configured:
             return api
         stored = self.stored.setdefault(user, {})

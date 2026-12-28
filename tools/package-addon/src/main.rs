@@ -55,6 +55,8 @@ const EXCLUDED: &[&str] = &[
     "version.json",
     "manifest.json",
     "build.json",
+    // The token this computer signed in with (addon/credential.py).
+    "user_files",
 ];
 
 /// File extensions that are packaged.

@@ -92,6 +92,19 @@ class Settings(unittest.TestCase):
         self.assertIsNone(self.open(inspect))
         self.assertEqual([], self.posts)
 
+    def test_no_field_shows_the_token_and_saving_keeps_it(self):
+        def edit(dialog):
+            fields = dialog.findChildren(QLineEdit)
+            self.assertNotIn("token", [field.text() for field in fields])
+            self.assertNotIn(QLineEdit.EchoMode.Password, [field.echoMode() for field in fields])
+            self.button(dialog, "Save").click()
+
+        self.assertEqual("token", self.open(edit)["token"])
+
+    def test_signing_out_clears_the_token(self):
+        values = self.open(lambda dialog: self.button(dialog, "Sign out").click())
+        self.assertEqual(("", "", ""), (values["url"], values["user"], values["token"]))
+
     def test_up_to_two_rest_days_are_saved(self):
         def edit(dialog):
             boxes = [self.checkbox(dialog, _weekday(day)) for day in range(1, 8)]

@@ -14,3 +14,4 @@ addon/version.json
 /tests/api-examples/
 # Screenshots tests/draw_screenshots.py draws; CI keeps them as artifacts.
 /build/
+/addon/user_files/
