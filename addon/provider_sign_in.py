@@ -26,6 +26,8 @@ NAMES = {"google": "Google", "github": "GitHub", "gitlab": "GitLab"}
 # How long the add-on waits for the browser to come back: the server's own sign-in lasts ten minutes.
 WAIT_SECONDS = 10 * 60
 
+# How long one connection to the listener may stay idle, so a stalled one can't hold the port.
+REQUEST_SECONDS = 5
 
 
 def _done_page():
@@ -54,7 +56,7 @@ class Cancelled(Exception):
 
 
 class Refused(Exception):
-    """The browser came back without a code, or with another sign-in's state."""
+    """The browser came back with this sign-in's state but without a code."""
 
 
 class Flow:
@@ -69,7 +71,8 @@ class Flow:
         self._answer = None
         self._came_back = threading.Event()
         self._page = _done_page()
-        self._server = http.server.HTTPServer(("127.0.0.1", 0), self._handler())
+        self._server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
+        self._server.daemon_threads = True
         self.redirect = "http://127.0.0.1:%d%s" % (self._server.server_port, CALLBACK_PATH)
 
     def _handler(self):
@@ -77,13 +80,22 @@ class Flow:
         page = self._page
 
         class Handler(http.server.BaseHTTPRequestHandler):
+            timeout = REQUEST_SECONDS
+
             def do_GET(self):
                 url = urllib.parse.urlsplit(self.path)
                 if url.path != CALLBACK_PATH:
                     self.send_error(404)
                     return
+                answer = urllib.parse.parse_qs(url.query)
+                state = (answer.get("state") or [""])[0]
+                # Anything else on this computer can reach the port: only this sign-in's state
+                # ends the wait, and the listener keeps waiting for it after any other request.
+                if not secrets.compare_digest(state.encode(), flow.state.encode()):
+                    self.send_error(400)
+                    return
                 if not flow._came_back.is_set():
-                    flow._answer = urllib.parse.parse_qs(url.query)
+                    flow._answer = answer
                     flow._came_back.set()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -118,8 +130,7 @@ class Flow:
             self._server.shutdown()
             self._server.server_close()
         code = (self._answer.get("code") or [""])[0]
-        state = (self._answer.get("state") or [""])[0]
-        if not code or not secrets.compare_digest(state, self.state):
+        if not code:
             raise Refused()
         return _account(self.base, TOKEN_PATH, {
             "code": code, "code_verifier": self.verifier, "redirect_uri": self.redirect,

@@ -4,8 +4,10 @@ which only this add-on's verifier trades for a token."""
 import base64
 import hashlib
 import json
+import socket
 import threading
 import unittest
+import urllib.error
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -100,9 +102,29 @@ class ProviderSignIn(unittest.TestCase):
             Server.traded,
         )
 
-    def test_another_sign_ins_state_is_refused_without_asking_the_server(self):
+    def test_another_state_first_is_refused_and_the_real_answer_still_signs_in(self):
         flow = provider_sign_in.Flow(self.base, "google", "Anki desktop (Linux)")
-        self.come_back(flow, {"code": "one-time", "state": "someone-else"})
+        waited = {}
+        thread = threading.Thread(target=lambda: waited.update(answer=flow.wait(timeout=10)))
+        thread.start()
+        self.addCleanup(thread.join)
+        # A stalled connection does not hold the port for the browser.
+        idle = socket.create_connection(("127.0.0.1", flow._server.server_port))
+        self.addCleanup(idle.close)
+        for query in ({"code": "forged", "state": "someone-else"}, {"code": "forged"}):
+            url = flow.redirect + "?" + urllib.parse.urlencode(query)
+            with self.assertRaises(urllib.error.HTTPError) as refused:
+                urllib.request.urlopen(url, timeout=10)
+            refused.exception.close()
+            self.assertEqual(400, refused.exception.code)
+        self.come_back(flow, {"code": "one-time", "state": flow.state})
+        thread.join(timeout=10)
+        self.assertEqual("new-token", waited["answer"]["token"])
+        self.assertEqual(["one-time"], [traded["code"] for traded in Server.traded])
+
+    def test_this_sign_ins_state_without_a_code_is_refused_without_asking_the_server(self):
+        flow = provider_sign_in.Flow(self.base, "google", "Anki desktop (Linux)")
+        self.come_back(flow, {"state": flow.state})
         with self.assertRaises(provider_sign_in.Refused):
             flow.wait(timeout=10)
         self.assertEqual([], Server.traded)
