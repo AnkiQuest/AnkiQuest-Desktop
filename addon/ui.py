@@ -90,9 +90,13 @@ class Ask(Enum):
     CODE = "code"
 
 
-def account_dialog(parent, url, on_submit, companion="aki", dismiss=None, on_done=None):
+def account_dialog(parent, url, on_submit, companion="aki", dismiss=None, on_done=None, providers=None):
     """Signs in or creates an account. `on_submit(values, finish)` talks to the server and calls
-    `finish(account, error, ask)`; the dialog stays open with the error until it succeeds."""
+    `finish(account, error, ask)`; the dialog stays open with the error until it succeeds.
+
+    `providers`, when given, signs in with Google, GitHub or GitLab in the browser:
+    `providers.load(url, show)` calls `show(url, [(key, name), ...])` with those the server offers,
+    and `providers.start(url, key, finish)` returns a function that stops waiting for the browser."""
     dialog = QDialog(parent)
     dialog.setWindowTitle("AnkiQuest")
     layout = QVBoxLayout(dialog)
@@ -128,6 +132,13 @@ def account_dialog(parent, url, on_submit, companion="aki", dismiss=None, on_don
     hint = QLabel(tr("Usernames use lowercase letters, numbers, - and _. Passwords need at least 10 characters."))
     hint.setWordWrap(True)
     layout.addWidget(hint)
+    # Shown once the server says it signs the add-on in with a provider.
+    provider_row = QWidget()
+    provider_row.setObjectName("ankiquest_sign_in_providers")
+    provider_buttons = QHBoxLayout(provider_row)
+    provider_buttons.setContentsMargins(0, 0, 0, 0)
+    provider_row.hide()
+    layout.addWidget(provider_row)
     status = QLabel()
     status.setTextFormat(Qt.TextFormat.PlainText)
     status.setWordWrap(True)
@@ -164,10 +175,14 @@ def account_dialog(parent, url, on_submit, companion="aki", dismiss=None, on_don
     result = {}
 
     closed = False
+    # Stops waiting for the browser of a provider sign-in in progress.
+    stop_waiting = None
 
     def finished(accepted):
         nonlocal closed
         closed = True
+        if stop_waiting is not None:
+            stop_waiting()
         if on_done is not None:
             dialog.deleteLater()
             on_done(result if accepted else None)
@@ -175,9 +190,12 @@ def account_dialog(parent, url, on_submit, companion="aki", dismiss=None, on_don
     dialog.finished.connect(finished)
 
     def finish(account, error, ask=Ask.NOTHING):
+        nonlocal stop_waiting
         if closed:
             return
+        stop_waiting = None
         submit.setEnabled(True)
+        provider_row.setEnabled(True)
         if error:
             status.setText(error)
             asking = ask is Ask.CODE
@@ -208,6 +226,37 @@ def account_dialog(parent, url, on_submit, companion="aki", dismiss=None, on_don
         on_submit(values, finish)
 
     submit.clicked.connect(go)
+
+    def show_providers(asked, offered):
+        # An answer for a server address the player has since changed is dropped.
+        if closed or asked != server.text().strip().rstrip("/"):
+            return
+        while provider_buttons.count():
+            provider_buttons.takeAt(0).widget().deleteLater()
+        for key, name in offered:
+            button = QPushButton(tr("Sign in with %s") % name)
+            button.setObjectName("ankiquest_sign_in_" + key)
+            button.clicked.connect(lambda _checked=False, key=key: with_provider(key))
+            provider_buttons.addWidget(button)
+        provider_row.setVisible(bool(offered))
+
+    def with_provider(key):
+        nonlocal stop_waiting
+        submit.setEnabled(False)
+        provider_row.setEnabled(False)
+        drop_code()
+        status.setText(tr("Finish signing in in your browser, then come back here."))
+        stop_waiting = providers.start(server.text().strip().rstrip("/"), key, finish)
+
+    def load_providers():
+        provider_row.hide()
+        address = server.text().strip().rstrip("/")
+        if address:
+            providers.load(address, show_providers)
+
+    if providers is not None:
+        server.editingFinished.connect(load_providers)
+        load_providers()
     if on_done is not None:
         dialog.open()
         return dialog

@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 from . import address, board, delivery, heatmap_ui, home, notify, ui, updates, web
 from . import companion_ui, greeting, inbox_ui, moments, moments_ui, moods, reveal_ui, share, sharing
-from . import password_prompt, password_ui, profile_choice, reports_ui, visibility
+from . import password_prompt, password_ui, profile_choice, provider_sign_in, reports_ui, visibility
 from .inbox import CHALLENGE_ROUTE
 from .language import plural, tr
 from .client import (
@@ -1036,7 +1036,7 @@ def account_error(error):
 
 
 def submit_account(values, finish):
-    device = "Anki desktop (%s)" % (platform.system() or "computer")
+    device = _device()
 
     def work():
         if not values["new"]:
@@ -1069,8 +1069,57 @@ def submit_account(values, finish):
     mw.taskman.run_in_background(work, done)
 
 
+def _device():
+    return "Anki desktop (%s)" % (platform.system() or "computer")
+
+
+class _Providers:
+    """Signing in with a provider in the system browser, for the account dialog."""
+
+    @staticmethod
+    def load(url, show):
+        def done(future):
+            try:
+                offered = future.result()
+            except Exception as error:
+                # Older servers and unreachable ones offer no provider; the form still works.
+                print("ankiquest sign-in providers:", error)
+                offered = []
+            show(url, [(key, provider_sign_in.NAMES[key]) for key in offered])
+
+        mw.taskman.run_in_background(lambda: provider_sign_in.providers(url), done)
+
+    @staticmethod
+    def start(url, key, finish):
+        try:
+            flow = provider_sign_in.Flow(url, key, _device())
+        except OSError as error:
+            finish(None, account_error(error))
+            return None
+        openLink(flow.address())
+
+        def done(future):
+            try:
+                answer = future.result()
+            except provider_sign_in.Cancelled:
+                finish(None, tr("Sign-in was cancelled."))
+                return
+            except provider_sign_in.Refused:
+                finish(None, tr("Sign-in failed. Try again."))
+                return
+            except Exception as error:
+                finish(None, account_error(error))
+                return
+            finish({"url": url, "user": answer["user"], "token": answer["token"]}, None)
+
+        mw.taskman.run_in_background(flow.wait, done)
+        return flow.cancel
+
+
 def ask_account(url, dismiss=None, on_done=None):
-    return ui.account_dialog(mw, url, submit_account, state["companion"], dismiss=dismiss, on_done=on_done)
+    return ui.account_dialog(
+        mw, url, submit_account, state["companion"], dismiss=dismiss, on_done=on_done, providers=_Providers,
+    )
 
 
 def open_account():
