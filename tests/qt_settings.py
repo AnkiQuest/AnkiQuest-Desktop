@@ -92,6 +92,22 @@ class Settings(unittest.TestCase):
         self.assertIsNone(self.open(inspect))
         self.assertEqual([], self.posts)
 
+    def test_donation_controls_are_visible_but_cannot_enroll(self):
+        def inspect(dialog):
+            self.button(dialog, "Data").click()
+            for recipient in ("server", "campaign"):
+                box = dialog.findChild(QCheckBox, "ankiquest_donation_" + recipient)
+                self.assertIsNotNone(box)
+                self.assertTrue(box.isVisible())
+                self.assertFalse(box.isChecked())
+                self.assertFalse(box.isEnabled())
+                box.click()
+                self.assertFalse(box.isChecked())
+            dialog.reject()
+
+        self.assertIsNone(self.open(inspect))
+        self.assertEqual([], self.posts)
+
     def test_up_to_two_rest_days_are_saved(self):
         def edit(dialog):
             boxes = [self.checkbox(dialog, _weekday(day)) for day in range(1, 8)]
