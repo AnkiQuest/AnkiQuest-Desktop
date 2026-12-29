@@ -101,7 +101,12 @@ def load():
         path = _unlocked(FOLDER / folder, _system(sys.platform), Path(tempfile.gettempdir())) / BINDINGS
         spec = importlib.util.spec_from_file_location(__name__ + "_bindings", path)
         module = importlib.util.module_from_spec(spec)
+        # On Windows UniFFI formats the whole DLL path, including the temp
+        # directory. Escape braces only while it builds the library name.
+        if _system(sys.platform) == "windows":
+            module.__file__ = str(path).replace("{", "{{").replace("}", "}}")
         spec.loader.exec_module(module)
+        module.__file__ = str(path)
     except Exception as error:
         print("ankiquest rules:", error)
         return None
