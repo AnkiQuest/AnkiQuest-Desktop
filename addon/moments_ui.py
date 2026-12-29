@@ -430,6 +430,11 @@ class _Card:
             return
         win = item.get("share")
         if not win:
+            if item["topic"] == "secured" and item.get("local"):
+                friends = QPushButton(tr("Tell friends"))
+                friends.setEnabled(False)
+                self._actions.addWidget(friends)
+                self._status.setText(tr("Uploading your study…"))
             return
         win = dict(win, picture_pose=pose)
         if item["topic"] == "secured" and item.get("streak"):
