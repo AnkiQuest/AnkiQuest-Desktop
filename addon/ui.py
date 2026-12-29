@@ -90,9 +90,13 @@ class Ask(Enum):
     CODE = "code"
 
 
-def account_dialog(parent, url, on_submit, companion="aki", dismiss=None, on_done=None):
+def account_dialog(parent, url, on_submit, companion="aki", dismiss=None, on_done=None, providers=None):
     """Signs in or creates an account. `on_submit(values, finish)` talks to the server and calls
-    `finish(account, error, ask)`; the dialog stays open with the error until it succeeds."""
+    `finish(account, error, ask)`; the dialog stays open with the error until it succeeds.
+
+    `providers`, when given, signs in with Google, GitHub or GitLab in the browser:
+    `providers.load(url, show)` calls `show(url, [(key, name), ...])` with those the server offers,
+    and `providers.start(url, key, finish)` returns a function that stops waiting for the browser."""
     dialog = QDialog(parent)
     dialog.setWindowTitle("AnkiQuest")
     layout = QVBoxLayout(dialog)
@@ -128,6 +132,13 @@ def account_dialog(parent, url, on_submit, companion="aki", dismiss=None, on_don
     hint = QLabel(tr("Usernames use lowercase letters, numbers, - and _. Passwords need at least 10 characters."))
     hint.setWordWrap(True)
     layout.addWidget(hint)
+    # Shown once the server says it signs the add-on in with a provider.
+    provider_row = QWidget()
+    provider_row.setObjectName("ankiquest_sign_in_providers")
+    provider_buttons = QHBoxLayout(provider_row)
+    provider_buttons.setContentsMargins(0, 0, 0, 0)
+    provider_row.hide()
+    layout.addWidget(provider_row)
     status = QLabel()
     status.setTextFormat(Qt.TextFormat.PlainText)
     status.setWordWrap(True)
@@ -164,10 +175,14 @@ def account_dialog(parent, url, on_submit, companion="aki", dismiss=None, on_don
     result = {}
 
     closed = False
+    # Stops waiting for the browser of a provider sign-in in progress.
+    stop_waiting = None
 
     def finished(accepted):
         nonlocal closed
         closed = True
+        if stop_waiting is not None:
+            stop_waiting()
         if on_done is not None:
             dialog.deleteLater()
             on_done(result if accepted else None)
@@ -175,9 +190,12 @@ def account_dialog(parent, url, on_submit, companion="aki", dismiss=None, on_don
     dialog.finished.connect(finished)
 
     def finish(account, error, ask=Ask.NOTHING):
+        nonlocal stop_waiting
         if closed:
             return
+        stop_waiting = None
         submit.setEnabled(True)
+        provider_row.setEnabled(True)
         if error:
             status.setText(error)
             asking = ask is Ask.CODE
@@ -208,6 +226,37 @@ def account_dialog(parent, url, on_submit, companion="aki", dismiss=None, on_don
         on_submit(values, finish)
 
     submit.clicked.connect(go)
+
+    def show_providers(asked, offered):
+        # An answer for a server address the player has since changed is dropped.
+        if closed or asked != server.text().strip().rstrip("/"):
+            return
+        while provider_buttons.count():
+            provider_buttons.takeAt(0).widget().deleteLater()
+        for key, name in offered:
+            button = QPushButton(tr("Sign in with %s") % name)
+            button.setObjectName("ankiquest_sign_in_" + key)
+            button.clicked.connect(lambda _checked=False, key=key: with_provider(key))
+            provider_buttons.addWidget(button)
+        provider_row.setVisible(bool(offered))
+
+    def with_provider(key):
+        nonlocal stop_waiting
+        submit.setEnabled(False)
+        provider_row.setEnabled(False)
+        drop_code()
+        status.setText(tr("Finish signing in in your browser, then come back here."))
+        stop_waiting = providers.start(server.text().strip().rstrip("/"), key, finish)
+
+    def load_providers():
+        provider_row.hide()
+        address = server.text().strip().rstrip("/")
+        if address:
+            providers.load(address, show_providers)
+
+    if providers is not None:
+        server.editingFinished.connect(load_providers)
+        load_providers()
     if on_done is not None:
         dialog.open()
         return dialog
@@ -455,9 +504,13 @@ def settings_dialog(
     url = QLineEdit(config.get("url", ""))
     url.setPlaceholderText(DEFAULT_SERVER)
     user = QLineEdit(config.get("user", ""))
-    token = QLineEdit(config.get("token", ""))
-    token.setEchoMode(QLineEdit.EchoMode.Password)
-    original = tuple(field.text().strip() for field in (url, user, token))
+    # The token is never shown: signing in replaces it and signing out clears it.
+    token = config.get("token", "")
+
+    def connection():
+        return url.text().strip(), user.text().strip(), token.strip()
+
+    original = connection()
     signed_in = all(original)
     signed_server = url.text().strip() if signed_in else None
     identity = QLabel(tr("Signed in as %s on %s") % (user.text(), signed_server) if signed_in else "")
@@ -471,13 +524,13 @@ def settings_dialog(
         account = QPushButton(tr("Switch account…") if signed_in else tr("Sign in or create account…"))
 
         def change_account():
-            nonlocal signed_server
+            nonlocal signed_server, token
             answer = on_account(url.text().strip())
             if not answer:
                 return
             url.setText(answer["url"])
             user.setText(answer["user"])
-            token.setText(answer["token"])
+            token = answer["token"]
             signed_server = answer["url"]
             identity.setText(tr("Signed in as %s on %s") % (answer["user"], signed_server))
             identity.show()
@@ -485,6 +538,7 @@ def settings_dialog(
             sign_out.show()
             if manage is not None:
                 manage.show()
+            account_changed()
 
         account.clicked.connect(change_account)
         account_layout.addWidget(account)
@@ -503,15 +557,17 @@ def settings_dialog(
         account_layout.addWidget(two_factor_note)
 
     def forget_account():
-        for field in (url, user, token):
-            field.clear()
+        nonlocal token
+        url.clear()
+        user.clear()
+        token = ""
         dialog.accept()
 
     sign_out.clicked.connect(forget_account)
     sign_out.setVisible(signed_in)
     account_layout.addWidget(sign_out)
     fields = _folded(tr("Manual connection"), account_layout)
-    for title, field in ((tr("Server"), url), (tr("Player"), user), (tr("Token"), token)):
+    for title, field in ((tr("Server"), url), (tr("Player"), user)):
         fields.addWidget(QLabel(title))
         fields.addWidget(field)
     data = _folded(tr("Data"), account_layout)
@@ -587,7 +643,7 @@ def settings_dialog(
     account_layout.addWidget(account_note)
 
     def account_changed():
-        changed = original != tuple(field.text().strip() for field in (url, user, token))
+        changed = original != connection()
         for panel in server_panels:
             panel.setEnabled(signed_in and not changed)
         reminders._set_account(reminders_ui._Account.SAVED if signed_in and not changed else reminders_ui._Account.STAGED)
@@ -595,20 +651,20 @@ def settings_dialog(
         donations.current(signed_in and not changed)
         account_note.setVisible(changed)
 
-    for field in (url, user, token):
+    for field in (url, user):
         field.textChanged.connect(account_changed)
     account_changed()
     test = QPushButton(tr("Test connection"))
-    test.clicked.connect(lambda: on_test(_values(url, user, token, rank, hours, channel, config)))
+    test.clicked.connect(lambda: on_test(_values(*connection(), rank, hours, channel, config)))
     fields.addWidget(test)
     layout.addLayout(_buttons(dialog, tr("Save")))
 
     if not dialog.exec():
         return None
-    if finish and original == tuple(field.text().strip() for field in (url, user, token)):
+    if finish and original == connection():
         finish()
     return dict(
-        _values(url, user, token, rank, hours, channel, config), **today_values(), **reminders._values(), **optimize_values(),
+        _values(*connection(), rank, hours, channel, config), **today_values(), **reminders._values(), **optimize_values(),
         **{settings_sync.SWITCH: sync.isChecked()},
     )
 
@@ -618,9 +674,9 @@ def _values(url, user, token, rank, hours, channel, config):
     picked = config.get("update_channel", "stable") if channel is None else channel.currentData()
     return {
         "update_channel": picked or "stable",
-        "url": url.text().strip(),
-        "user": user.text().strip(),
-        "token": token.text().strip(),
+        "url": url,
+        "user": user,
+        "token": token,
         "notify_rank": rank.isChecked(),
         "streak_hours": hours.value(),
     }

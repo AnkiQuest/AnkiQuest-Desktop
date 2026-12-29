@@ -3,14 +3,12 @@
 from dataclasses import dataclass, field
 from enum import Enum
 
-# Keep both UI and transport off until the disclosure and operator review.
-_ENABLED = False
 _RECEIPT_LENGTH = 64
 _LAST_MS = 253402300799999  # End of year 9999 in UTC.
 
 
 def available(api):
-    if not _ENABLED or not api.configured:
+    if not api.configured:
         return False
 
     from . import home

@@ -140,6 +140,7 @@ fn local_state_is_excluded() {
         ".hidden.json",
         "debug.log",
         "build.json",
+        "user_files/credential.json",
         "rules/ankiquest_rules.wasm",
         "rules/linux-x86_64/ankiquest_rules.py",
         "rules/linux-x86_64/libankiquest_rules.so",

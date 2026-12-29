@@ -4,6 +4,7 @@ Each test file names its modules itself, so two files never share a copy one of 
 
 import importlib.util
 import sys
+import tempfile
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from unittest.mock import Mock, patch
@@ -21,7 +22,13 @@ def addon_files():
 
 
 def load_module(name, file, package=False):
-    """addon/`file` as module `name`. As a package (for __init__.py), its relative imports load from addon/."""
+    """addon/`file` as module `name`. As a package (for __init__.py), its relative imports load from addon/,
+    and its saved token goes to a file of its own in a temporary folder, not to addon/user_files."""
+    if package:
+        credential = load_module(name + ".credential", "credential.py")
+        folder = tempfile.TemporaryDirectory()
+        credential.PATH = Path(folder.name) / "credential.json"
+        credential.folder = folder
     spec = importlib.util.spec_from_file_location(
         name, ADDON / file, submodule_search_locations=[str(ADDON)] if package else None
     )

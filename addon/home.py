@@ -457,7 +457,7 @@ def open_goal_dialog(mode=_GoalDialogMode.MANUAL):
     """The daily goal dialog, saved to the server."""
     api = addon().client()
     if not api.configured:
-        addon().tooltip(tr("Set the server, player and token in AnkiQuest settings first."))
+        addon().tooltip(tr("Sign in to AnkiQuest first."))
         return
     pending = local["requests"].get(_Job.SAVE_GOAL)
     window = local["goal_offer"]
