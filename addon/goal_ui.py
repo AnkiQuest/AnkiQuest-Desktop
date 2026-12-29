@@ -13,7 +13,7 @@ from aqt.qt import (
 )
 
 from . import goals
-from .language import tr
+from .language import plural, tr
 
 CUSTOM = 0
 
@@ -27,12 +27,29 @@ def _modes():
     )
 
 
-def _spin(mode, value, suffix):
+def _spin(mode, value):
     low, high = goals.RANGES[mode]
     box = QSpinBox()
     box.setRange(low, high)
     box.setValue(goals.clamp(mode, value))
-    box.setSuffix(suffix)
+    if mode == goals.MINUTES:
+        box.setSuffix(" min")
+        return box
+
+    def unit(count):
+        # Let the translator position the number. Qt keeps its numeric editor.
+        if mode == goals.BACKLOG:
+            label = plural("%d day", "%d days", count, tr)
+        else:
+            label = plural("%d card", "%d cards", count, tr)
+        prefix, _, suffix = label.partition("%d")
+        if box.prefix() != prefix:
+            box.setPrefix(prefix)
+        if box.suffix() != suffix:
+            box.setSuffix(suffix)
+
+    unit(box.value())
+    box.valueChanged.connect(unit)
     return box
 
 
@@ -73,9 +90,9 @@ class Fields:
         self.mode = _combo(_modes(), chosen.mode)
         presets = [(n, tr("%d days") % n) for n in goals.PRESET_DAYS] + [(CUSTOM, tr("Custom"))]
         self.preset = _combo(presets, days if days in goals.PRESET_DAYS else CUSTOM)
-        self.days = _spin(goals.BACKLOG, days, " " + tr("days"))
-        self.cards = _spin(goals.CARDS, start[goals.CARDS], " " + tr("cards"))
-        self.minutes = _spin(goals.MINUTES, start[goals.MINUTES], " min")
+        self.days = _spin(goals.BACKLOG, days)
+        self.cards = _spin(goals.CARDS, start[goals.CARDS])
+        self.minutes = _spin(goals.MINUTES, start[goals.MINUTES])
         self.rows = {
             goals.BACKLOG: _line(tr("Clear my backlog in"), self.preset, self.days),
             goals.CARDS: _line(tr("Cards per day"), self.cards),
